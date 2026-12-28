@@ -1,4 +1,4 @@
-# Before You Start - Breakout Free4Talk App
+# Before You Start - Bubble Shooter Free4Talk App
 
 This document explains important limitations, privacy requirements, supported features, and policies before starting development.
 
@@ -18,7 +18,7 @@ This document explains important limitations, privacy requirements, supported fe
 - Participant IDs are temporary and room-scoped (change per room)
 - Three display modes: `NORMAL`, `MINIMIZED`, and custom
 
-### Supported Features in Breakout
+### Supported Features in Bubble Shooter
 
 ✅ Send and receive messages between participants
 ✅ Display participant names and avatars via iframes

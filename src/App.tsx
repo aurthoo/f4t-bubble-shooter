@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import "./App.css";
-import Game from "./components/Game";
+import BubbleShooter from "./components/BubbleShooter";
 import {
   useFree4TalkStore,
   type Free4TalkDisplayMode,
@@ -97,7 +97,7 @@ function App() {
   return (
     <>
       <main>
-        <Game />
+        <BubbleShooter />
       </main>
       <div className="footer">Made by Aurtho · v1.0.0</div>
     </>

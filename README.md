@@ -1,15 +1,17 @@
-# Breakout - Free4Talk External App
+# Bubble Shooter - Free4Talk External App
 
-**Breakout** is a React-based brick breaker game built as an External App for [Free4Talk](https://free4talk.com). A paddle deflects a ball to smash brick walls; the game has three lives and endless levels. It runs inside an iframe within Free4Talk rooms, communicating through the Free4Talk Integration Protocol.
+**Bubble Shooter** is a React-based puzzle arcade game built as an External App for [Free4Talk](https://free4talk.com). Shoot colored bubbles from a turret, match 3 or more of the same color to pop them, and watch clusters left hanging fall. It runs inside an iframe within Free4Talk rooms, communicating through the Free4Talk Integration Protocol.
 
 ## Overview
 
-Breakout is a classic arcade brick breaker. Move the paddle with the mouse, touch, or arrow keys, launch the ball with a click or `SPACE`, and keep it in play to clear each board. The game features:
+Bubble Shooter is an endless puzzle game. Aim with the mouse, touch, or arrow keys, then fire the current bubble. It sticks to the nearest supported empty cell, and any group of 3 or more same-colored bubbles pops. Anything left without a path to the top falls, adding bonus score. The game ends when bubbles reach the bottom line.
 
-- **Endless levels** with more brick rows and a faster ball each level
-- **Angle-based paddle hits** — where you hit the ball changes its rebound angle
-- **Score, level, and lives HUD** with a brick-shatter particle effect
-- **Best score persistence** and a new-record badge
+The app features:
+
+- **Endless play** with a new random row every 8 shots
+- **Snap-to-grid shooting** — every bubble lands supported, so the board never gets floating debris before the drop check
+- **Match-3 popping** with cluster clearance and falling-cluster bonus scoring
+- **Score and best HUD**, new-record badge, and medal on game over
 - **Sound toggle** and automatic muting when the room is minimized
 - **Share score** via clipboard
 - **Responsive canvas** for desktop and mobile
@@ -46,21 +48,21 @@ pnpm preview
 ### Project Structure
 
 ```
-f4t-breakout/
+f4t-bubble-shooter/
 ├── src/
 │   ├── App.tsx               # Root component with Free4Talk integration
 │   ├── App.css               # Layout, canvas, HUD, overlays
 │   ├── main.tsx              # React root rendering
-│   ├── components/Game.tsx   # Breakout canvas, input, loop, HUD, audio
+│   ├── components/BubbleShooter.tsx # Canvas, input, loop, HUD, audio
 │   ├── store/free4talkStore.ts # Free4Talk participant and room state
 │   ├── store/gameStore.ts     # Zustand store (best score, mute state)
-│   └── utils/breakout.ts     # Pure game constants, types, and logic
+│   └── utils/bubbleShooter.ts # Pure game constants, types, and logic
 ├── public/
 │   ├── free4talk.js          # Free4Talk API library
 │   ├── icon.png              # 48×48 app icon
 │   └── favicon.svg
 ├── tests/
-│   ├── breakout.test.ts      # Pure logic tests
+│   ├── bubbleShooter.test.ts      # Pure logic tests
 │   ├── free4talkStore.test.mjs
 │   └── responsive-layout.test.mjs
 ├── vite.config.ts            # Vite configuration
@@ -90,7 +92,7 @@ Key event listeners in `App.tsx`:
 - `free4talk:ready` - Initialization complete
 - `free4talk:message` - Message from another participant
 
-The pure game logic lives in `src/utils/breakout.ts`; `Game.tsx` owns only the canvas, rAF loop, input, HUD, overlays, and audio. This keeps the rules testable with `pnpm test`.
+The pure game logic lives in `src/utils/bubbleShooter.ts`; `BubbleShooter.tsx` owns only the canvas, rAF loop, input, HUD, overlays, and audio. This keeps the rules testable with `pnpm test`.
 
 ### Testing Locally
 
@@ -105,9 +107,11 @@ The pure game logic lives in `src/utils/breakout.ts`; `Game.tsx` owns only the c
    - `free4talk:me` event received with participant ID
    - `free4talk:participant-list` updated correctly
    - `free4talk:display-mode` handled (audio mutes when minimized)
-   - START launches the ball; the paddle tracks the mouse/touch/arrow keys
-   - Score increases as bricks break; the game-over overlay shows after the third lost life
-   - PLAY AGAIN resets; best and mute persist across reload
+   - START starts the shooter; mouse/touch/arrow keys aim and fire
+   - Score increases when 3+ bubbles pop; hanging clusters fall and add score
+   - Bubbles reaching the bottom show the game-over overlay with medal, score, new-record badge, and best
+   - PLAY AGAIN resets the board; SHARE SCORE copies the score
+   - Mute toggles and persists; best persists across reload
 
 ### Publishing Requirements
 
@@ -128,8 +132,8 @@ Send email to: `free4talk.help@gmail.com`
 ```
 Subject: Request to Publish an External App on Free4Talk
 
-App Name: Breakout
-App Description: A React-based brick breaker where a paddle smashes bricks through endless levels.
+App Name: Bubble Shooter
+App Description: A React-based bubble shooter where you aim, fire and match 3+ bubbles to pop them.
 GitHub Username: your-username
 GitHub Repository: your-repo
 App Path: /

@@ -1,6 +1,6 @@
-# Free4Talk External App Integration for Breakout
+# Free4Talk External App Integration for Bubble Shooter
 
-This document explains the Free4Talk External App integration for the Breakout game.
+This document explains the Free4Talk External App integration for the Bubble Shooter game.
 Based on the Free4Talk External App Integration Protocol.
 
 ## Before You Start
@@ -19,7 +19,7 @@ Based on the Free4Talk External App Integration Protocol.
 - Three display modes: `NORMAL`, `MINIMIZED`, and custom
 - Two protocols for messages: `TCP` (reliable) and `UDP` (best-effort)
 
-### Supported Features in Breakout
+### Supported Features in Bubble Shooter
 
 - ✅ Send and receive messages between participants
 - ✅ Display participant names and avatars via iframes
@@ -93,19 +93,19 @@ This app does not render name/avatar iframes; the Free4Talk host renders partici
 
 ### 6. Display Mode Handling
 
-When `DISPLAY_MODE` is `MINIMIZED`, your app **must mute all audio output**. Breakout keeps the mute state in its Zustand store and calls `setMuted(true)` from an effect on `free4talk:display-mode`; it does not auto-unmute when returning to `NORMAL`, so an explicit mute is respected.
+When `DISPLAY_MODE` is `MINIMIZED`, your app **must mute all audio output**. Bubble Shooter keeps the mute state in its Zustand store and calls `setMuted(true)` from an effect on `free4talk:display-mode`; it does not auto-unmute when returning to `NORMAL`, so an explicit mute is respected.
 
 ## Project Structure
 
 ```
-f4t-breakout/
+f4t-bubble-shooter/
 ├── src/
-│   ├── App.tsx                # Root component rendering Game canvas
+│   ├── App.tsx                # Root component rendering BubbleShooter canvas
 │   ├── main.tsx               # React root rendering
-│   ├── components/Game.tsx    # Breakout game logic and canvas
+│   ├── components/BubbleShooter.tsx # Bubble shooter game logic and canvas
 │   ├── store/free4talkStore.ts # Free4Talk participant and room state
 │   ├── store/gameStore.ts     # Zustand store (best score, mute state)
-│   └── utils/breakout.ts      # Game constants, types, physics
+│   └── utils/bubbleShooter.ts # Game constants, types, logic
 └── vite.config.ts
 ```
 
@@ -170,8 +170,8 @@ Send email to: `free4talk.help@gmail.com`
 ```
 Subject: Request to Publish an External App on Free4Talk
 
-App Name: Breakout
-App Description: A React-based brick breaker where a paddle smashes bricks through endless levels.
+App Name: Bubble Shooter
+App Description: A React-based bubble shooter where you aim, fire and match 3+ bubbles to pop them.
 GitHub Username: your-username
 GitHub Repository: your-repo
 App Path: /
@@ -194,8 +194,6 @@ Contact Email: developer@example.com
 - Do not remove `index.html` or `icon.png`
 - Contact Free4Talk if changing repository or app path
 
-```
-
 ## Development Checklist
 
 ### Before Testing
@@ -211,6 +209,11 @@ Contact Email: developer@example.com
 - [ ] `free4talk:display-mode` handled (mute/unmute)
 - [ ] Messages sent and received via TCP/UDP
 - [ ] Profile iframes render correctly
+- [ ] START starts the shooter; mouse/touch/arrow keys aim and fire
+- [ ] Score increases when 3+ bubbles pop; hanging clusters fall
+- [ ] Bubbles reaching the bottom show the game-over overlay
+- [ ] PLAY AGAIN resets the board; SHARE SCORE copies the score
+- [ ] Mute toggles and persists; best persists across reload
 
 ### Before Publishing
 - [ ] All required files present (`index.html`, `icon.png`)
@@ -219,4 +222,3 @@ Contact Email: developer@example.com
 - [ ] Privacy policy reviewed
 - [ ] Integration Protocol followed
 - [ ] Email sent to Free4Talk team
-```

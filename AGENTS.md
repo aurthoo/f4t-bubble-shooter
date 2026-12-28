@@ -1,10 +1,10 @@
-# Breakout - Agents Documentation
+# Bubble Shooter - Agents Documentation
 
-This document provides guidelines and instructions for agents working on the Breakout Free4Talk External App project.
+This document provides guidelines and instructions for agents working on the Bubble Shooter Free4Talk External App project.
 
 ## Project Overview
 
-Breakout is a React + TypeScript + Vite-based brick breaker arcade game that runs as an External App within Free4Talk rooms. A paddle deflects a ball to destroy brick walls; the game has three lives and endless levels.
+Bubble Shooter is a React + TypeScript + Vite-based puzzle arcade game that runs as an External App within Free4Talk rooms. Shoot colored bubbles from a turret, match 3 or more same-colored bubbles to pop them, and watch clusters left hanging fall. The game is endless and ends when bubbles reach the bottom line.
 
 ## Development Commands
 
@@ -36,10 +36,10 @@ Breakout is a React + TypeScript + Vite-based brick breaker arcade game that run
 ### Game Store (Zustand)
 
 - Store located at `src/store/gameStore.ts`
-- Uses `persist` middleware with name `breakout-store`
+- Uses `persist` middleware with name `bubble-shooter-store`
 - State: `best` (number, all-time high score in points), `muted` (boolean)
 - Actions: `setBest`, `setMuted`, `toggleMuted`
-- The persisted `best` is a score in points. The old Ant Jump store (`antjump-store`, heights in pixels) is not read; its saved value is orphaned.
+- The persisted `best` is a score in points. The old Ant Jump store (`antjump-store`, heights in pixels) is not read; its saved value is orphaned. The previous Breakout store key is also not read, so an old Breakout high score will not carry over.
 
 ### Free4Talk Store (Zustand)
 
@@ -50,34 +50,35 @@ Breakout is a React + TypeScript + Vite-based brick breaker arcade game that run
 
 ### Game Logic
 
-- Pure module: `src/utils/breakout.ts` (no DOM, no audio, no React)
-- Constants: canvas 480×640, play area, paddle/ball sizes, brick grid, row colors
-- Types: `GamePhase`, `Brick`, `Particle`, `TrailPoint`, `Paddle`, `Ball`, `BreakoutWorld`, `BreakoutEvent`, `GameResult`, `InputState`
-- Functions: `baseSpeed`, `rowCount`, `medalFor`, `buildBricks`, `createWorld`, `startWorld`, `prepareServe`, `launch`, `nextLevel`, `finishGame`, `step`
-- `step(world, dt, input)` mutates the world and returns `{ events, result }`. `dt` is in 60fps frames (capped at 2.5); events drive sound effects, and `result` carries the game-over payload
-- `Game.tsx` owns the canvas, DPR scaling, rAF loop, pointer/keyboard input, HUD/overlays, and Web Audio
+- Pure module: `src/utils/bubbleShooter.ts` (no DOM, no audio, no React)
+- Constants: canvas 480×640, 11-column staggered grid, bubble radius, row height, shooter/death lines, projectile speed, max angle, and bubble colors
+- Types: `GamePhase`, `BubbleCell`, `BubbleShooterWorld`, `Projectile`, `PopEffect`, `PlacedCell`, `BubbleShooterEvent`, `GameResult`
+- Functions: `createWorld`, `startWorld`, `aimAt`, `nudgeAngle`, `fire`, `snapTo`, `resolveMatch`, `addRow`, `hasReachedDeath`, `medalFor`, `finishGame`, `step`
+- `step(world, dt)` mutates the world and returns `{ events, result }`. `dt` is in 60fps frames (capped at 2.5); events drive sound effects, and `result` carries the game-over payload
+- A shot is placed in the nearest empty cell that is supported by existing bubbles, so no bubble is ever left floating before the post-shot drop check
+- `BubbleShooter.tsx` owns the canvas, DPR scaling, rAF loop, pointer/keyboard input, HUD/overlays, and Web Audio
 
 ## Project Structure
 
 ```
-f4t-breakout/
+f4t-bubble-shooter/
 ├── src/
 │   ├── App.tsx               # Root with Free4Talk integration and mute-on-minimize
 │   ├── App.css               # Layout, canvas, HUD, overlays
 │   ├── main.tsx              # React root
 │   ├── components/
-│   │   └── Game.tsx          # Breakout canvas component (input, loop, HUD, audio)
+│   │   └── BubbleShooter.tsx # Bubble shooter canvas component (input, loop, HUD, audio)
 │   ├── store/
 │   │   ├── free4talkStore.ts # Free4Talk participant and room state
 │   │   └── gameStore.ts      # Best score and mute state (persisted)
 │   └── utils/
-│       └── breakout.ts       # Pure game logic, constants, types
+│       └── bubbleShooter.ts  # Pure game logic, constants, types
 ├── public/
 │   ├── free4talk.js          # Free4Talk API client
 │   ├── icon.png              # 48×48 app icon
 │   └── favicon.svg
 ├── tests/
-│   ├── breakout.test.ts      # Pure logic tests (Vitest)
+│   ├── bubbleShooter.test.ts # Pure logic tests (Vitest)
 │   ├── free4talkStore.test.mjs
 │   └── responsive-layout.test.mjs
 ├── vite.config.ts
@@ -106,7 +107,7 @@ Listen for these CustomEvents on `window`:
 | `free4talk:participant-list` | `{ from, data: [{ id, role }] }`          | Updated participant list         |
 | `free4talk:display-mode`     | `{ from, data: 'NORMAL' \| 'MINIMIZED' }` | Display mode change              |
 | `free4talk:ready`            | `{ from, data }`                          | Initialization complete          |
-| `free4talk:message`        | `{ from, data: string }`                  | Message from another participant |
+| `free4talk:message`          | `{ from, data: string }`                  | Message from another participant |
 
 ### Display Mode Handling
 
@@ -115,14 +116,14 @@ When display mode is `MINIMIZED`, the app must be silent. `App.tsx` stores the m
 ### App Shell
 
 - Free4Talk handshake, event store, best-score sync, responsive canvas sizing, footer, and share button stay outside the game logic
-- `App.tsx` owns the Free4Talk client ref and event listeners; `Game.tsx` owns only the game
+- `App.tsx` owns the Free4Talk client ref and event listeners; `BubbleShooter.tsx` owns only the game
 
 ## Testing
 
 ### Unit Tests
 
-- `pnpm test` runs the Node test runner for stores/layout and Vitest for the pure Breakout logic
-- Logic tests cover board setup, serve/launch, paddle and brick collisions, scoring, lost lives, game over/best, and level advancement
+- `pnpm test` runs the Node test runner for stores/layout and Vitest for the pure Bubble Shooter logic
+- Logic tests cover board setup, aiming/firing, snapping, 3+ matches, floating drops, the every-8-shots row addition, the death line, and game over/best
 
 ### Local Testing
 
@@ -139,9 +140,9 @@ When display mode is `MINIMIZED`, the app must be silent. `App.tsx` stores the m
 - [ ] `free4talk:me` event received with participant ID
 - [ ] `free4talk:participant-list` updated correctly
 - [ ] `free4talk:display-mode` handled (audio mutes when minimized)
-- [ ] START launches the ball; mouse/touch/arrow keys move the paddle
-- [ ] Score increases as bricks break; level increments when the board clears
-- [ ] Dropping the ball costs a life; the third life shows the game-over overlay with medal, score, new-record badge, and best
+- [ ] START starts the shooter; mouse/touch/arrow keys aim and fire
+- [ ] Score increases when 3+ bubbles pop; hanging clusters fall and add score
+- [ ] Bubbles reaching the bottom show the game-over overlay with medal, score, new-record badge, and best
 - [ ] PLAY AGAIN resets the board; SHARE SCORE copies the score
 - [ ] Mute toggles and persists; best persists across reload
 - [ ] No console errors
@@ -166,8 +167,8 @@ Send email to `free4talk.help@gmail.com` with:
 ```
 Subject: Request to Publish an External App on Free4Talk
 
-App Name: Breakout
-App Description: A React-based brick breaker where a paddle smashes bricks through endless levels.
+App Name: Bubble Shooter
+App Description: A React-based bubble shooter where you aim, fire and match 3+ bubbles to pop them.
 GitHub Username: your-username
 GitHub Repository: your-repo
 App Path: /
