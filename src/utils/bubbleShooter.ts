@@ -26,6 +26,7 @@ export const BUBBLE_COLORS = [
 export type BubbleColorId = 1 | 2 | 3 | 4 | 5 | 6;
 export type BubbleCell = BubbleColorId | 0;
 export type GamePhase = "ready" | "playing" | "over";
+export type ShooterIndex = 0 | 1;
 
 export interface Projectile {
   x: number;
@@ -49,37 +50,40 @@ export interface PlacedCell {
   color: BubbleColorId;
 }
 
+export interface ShooterState {
+  shooterX: number;
+  angle: number;
+  current: BubbleColorId;
+  next: BubbleColorId;
+  projectile: Projectile | null;
+  score: number;
+}
+
 export interface BubbleShooterWorld {
   phase: GamePhase;
   grid: BubbleCell[][];
   parity: number;
-  angle: number;
-  shooterX: number;
-  current: BubbleColorId;
-  next: BubbleColorId;
-  projectile: Projectile | null;
+  shooters: [ShooterState, ShooterState];
   shots: number;
-  score: number;
-  best: number;
+  lastRowShot: number;
   effects: PopEffect[];
   shake: number;
 }
 
-export type BubbleShooterEvent =
-  | { type: "shoot" }
-  | { type: "snap"; cell: PlacedCell }
-  | { type: "miss" }
-  | { type: "pop"; cells: PlacedCell[]; count: number }
-  | { type: "drop"; cells: PlacedCell[]; count: number }
-  | { type: "row" }
-  | { type: "over"; reason: "full" };
-
-export interface GameResult {
-  score: number;
-  best: number;
-  isRecord: boolean;
-  medal: string;
+export interface MultiplayerResult {
+  scores: [number, number];
+  winner: 0 | 1 | "draw";
+  reason: "wall";
 }
+
+export type BubbleShooterEvent =
+  | { type: "shoot"; shooter: ShooterIndex }
+  | { type: "snap"; shooter: ShooterIndex; cell: PlacedCell }
+  | { type: "miss"; shooter: ShooterIndex }
+  | { type: "pop"; shooter: ShooterIndex; cells: PlacedCell[]; count: number }
+  | { type: "drop"; shooter: ShooterIndex; cells: PlacedCell[]; count: number }
+  | { type: "row"; shooter: ShooterIndex }
+  | { type: "over"; shooter: ShooterIndex; reason: "full" };
 
 export function bubbleColor(color: BubbleColorId): string {
   return BUBBLE_COLORS[color - 1];
@@ -176,7 +180,7 @@ function pickColor(grid: BubbleCell[][]): BubbleColorId {
   return colors[Math.floor(Math.random() * colors.length)] as BubbleColorId;
 }
 
-export function createWorld(best = 0): BubbleShooterWorld {
+export function createWorld(): BubbleShooterWorld {
   const grid: BubbleCell[][] = [];
   for (let row = 0; row < ROWS_START; row++) {
     grid.push(Array.from({ length: rowLength(row, 0) }, () => randomColor()));
@@ -186,56 +190,88 @@ export function createWorld(best = 0): BubbleShooterWorld {
     phase: "ready",
     grid,
     parity: 0,
-    angle: 0,
-    shooterX: W / 2,
-    current: pickColor(grid),
-    next: pickColor(grid),
-    projectile: null,
+    shooters: [
+      {
+        shooterX: W / 2 - 120,
+        angle: 0,
+        current: pickColor(grid),
+        next: pickColor(grid),
+        projectile: null,
+        score: 0,
+      },
+      {
+        shooterX: W / 2 + 120,
+        angle: 0,
+        current: pickColor(grid),
+        next: pickColor(grid),
+        projectile: null,
+        score: 0,
+      },
+    ],
     shots: 0,
-    score: 0,
-    best,
+    lastRowShot: 0,
     effects: [],
     shake: 0,
   };
 }
 
-export function startWorld(best = 0): BubbleShooterWorld {
-  const world = createWorld(best);
+export function startWorld(): BubbleShooterWorld {
+  const world = createWorld();
   world.phase = "playing";
   return world;
 }
 
-export function aimAt(world: BubbleShooterWorld, x: number, y: number): void {
-  const dx = x - world.shooterX;
+export function aimAt(
+  world: BubbleShooterWorld,
+  shooter: ShooterIndex,
+  x: number,
+  y: number,
+): void {
+  const state = world.shooters[shooter];
+  const dx = x - state.shooterX;
   const dy = Math.max(1, SHOOTER_Y - y);
-  world.angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, Math.atan2(dx, dy)));
+  state.angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, Math.atan2(dx, dy)));
 }
 
-export function nudgeAngle(world: BubbleShooterWorld, delta: number): void {
-  world.angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, world.angle + delta));
+export function nudgeAngle(
+  world: BubbleShooterWorld,
+  shooter: ShooterIndex,
+  delta: number,
+): void {
+  const state = world.shooters[shooter];
+  state.angle = Math.max(
+    -MAX_ANGLE,
+    Math.min(MAX_ANGLE, state.angle + delta),
+  );
 }
 
-export function fire(world: BubbleShooterWorld): BubbleShooterEvent[] {
-  if (world.phase !== "playing" || world.projectile) return [];
+export function fire(
+  world: BubbleShooterWorld,
+  shooter: ShooterIndex,
+): BubbleShooterEvent[] {
+  const state = world.shooters[shooter];
+  if (world.phase !== "playing" || state.projectile) return [];
 
-  world.projectile = {
-    x: world.shooterX,
+  state.projectile = {
+    x: state.shooterX,
     y: SHOOTER_Y,
-    color: world.current,
-    vx: Math.sin(world.angle),
-    vy: -Math.cos(world.angle),
+    color: state.current,
+    vx: Math.sin(state.angle),
+    vy: -Math.cos(state.angle),
   };
   world.shots += 1;
 
-  return [{ type: "shoot" }];
+  return [{ type: "shoot", shooter }];
 }
 
 export function snapTo(
   world: BubbleShooterWorld,
+  shooter: ShooterIndex,
   x: number,
   y: number,
 ): PlacedCell | null {
-  const color = world.projectile?.color ?? world.current;
+  const state = world.shooters[shooter];
+  const color = state.projectile?.color ?? state.current;
   let best: PlacedCell | null = null;
   let bestDistance = Infinity;
   const maxRow = Math.min(world.grid.length + 1, MAX_GRID_ROWS);
@@ -264,16 +300,16 @@ export function snapTo(
   }
 
   if (!best) {
-    world.current = world.next;
-    world.next = pickColor(world.grid);
-    world.projectile = null;
+    state.current = state.next;
+    state.next = pickColor(world.grid);
+    state.projectile = null;
     return null;
   }
 
   setCell(world.grid, best.r, best.c, best.color, world.parity);
-  world.current = world.next;
-  world.next = pickColor(world.grid);
-  world.projectile = null;
+  state.current = state.next;
+  state.next = pickColor(world.grid);
+  state.projectile = null;
 
   return best;
 }
@@ -363,6 +399,7 @@ function trimEmptyRows(world: BubbleShooterWorld): void {
 
 export function resolveMatch(
   world: BubbleShooterWorld,
+  shooter: ShooterIndex,
   row: number,
   col: number,
 ): BubbleShooterEvent[] {
@@ -385,8 +422,8 @@ export function resolveMatch(
     });
   }
 
-  world.score += group.length * 10;
-  events.push({ type: "pop", cells: popCells, count: group.length });
+  world.shooters[shooter].score += group.length * 10;
+  events.push({ type: "pop", shooter, cells: popCells, count: group.length });
 
   const floaters = findFloaters(world.grid, world.parity);
   if (floaters.length > 0) {
@@ -407,8 +444,8 @@ export function resolveMatch(
       });
     }
 
-    world.score += floaters.length * 20;
-    events.push({ type: "drop", cells: dropCells, count: floaters.length });
+    world.shooters[shooter].score += floaters.length * 20;
+    events.push({ type: "drop", shooter, cells: dropCells, count: floaters.length });
   }
 
   trimEmptyRows(world);
@@ -435,25 +472,19 @@ export function hasReachedDeath(world: BubbleShooterWorld): boolean {
   return false;
 }
 
-export function medalFor(score: number, isRecord = false): string {
-  if (isRecord) return "👑";
-  if (score >= 600) return "🥇";
-  return "🥉";
-}
-
-export function finishGame(world: BubbleShooterWorld): GameResult {
+export function finishGame(world: BubbleShooterWorld): MultiplayerResult {
   world.phase = "over";
-  world.projectile = null;
+  world.shooters[0].projectile = null;
+  world.shooters[1].projectile = null;
 
-  const isRecord = world.score > world.best;
-  if (isRecord) world.best = world.score;
+  const scores: [number, number] = [
+    world.shooters[0].score,
+    world.shooters[1].score,
+  ];
+  const winner: 0 | 1 | "draw" =
+    scores[0] > scores[1] ? 0 : scores[1] > scores[0] ? 1 : "draw";
 
-  return {
-    score: world.score,
-    best: world.best,
-    isRecord,
-    medal: medalFor(world.score, isRecord),
-  };
+  return { scores, winner, reason: "wall" };
 }
 
 function updateEffects(world: BubbleShooterWorld, dt: number): void {
@@ -472,85 +503,98 @@ function updateEffects(world: BubbleShooterWorld, dt: number): void {
 
 function land(
   world: BubbleShooterWorld,
+  shooter: ShooterIndex,
   events: BubbleShooterEvent[],
   x: number,
   y: number,
-): { events: BubbleShooterEvent[]; result: GameResult | null } {
-  const cell = snapTo(world, x, y);
+): MultiplayerResult | null {
+  const cell = snapTo(world, shooter, x, y);
 
   if (cell) {
-    events.push({ type: "snap", cell });
-    events.push(...resolveMatch(world, cell.r, cell.c));
+    events.push({ type: "snap", shooter, cell });
+    events.push(...resolveMatch(world, shooter, cell.r, cell.c));
 
-    if (world.shots > 0 && world.shots % SHOTS_BEFORE_ROW === 0) {
+    if (world.shots - world.lastRowShot >= SHOTS_BEFORE_ROW) {
+      world.lastRowShot = world.shots;
       addRow(world);
-      events.push({ type: "row" });
+      events.push({ type: "row", shooter });
     }
   } else {
-    events.push({ type: "miss" });
+    events.push({ type: "miss", shooter });
   }
 
   if (hasReachedDeath(world)) {
     const result = finishGame(world);
-    events.push({ type: "over", reason: "full" });
-    return { events, result };
+    events.push({ type: "over", shooter, reason: "full" });
+    return result;
   }
 
-  return { events, result: null };
+  return null;
 }
 
 export function step(
   world: BubbleShooterWorld,
   dt: number,
-): { events: BubbleShooterEvent[]; result: GameResult | null } {
+): { events: BubbleShooterEvent[]; result: MultiplayerResult | null } {
   const events: BubbleShooterEvent[] = [];
   updateEffects(world, dt);
 
-  if (world.phase !== "playing" || !world.projectile) {
+  if (world.phase !== "playing") {
     return { events, result: null };
   }
 
-  const distance = PROJECTILE_SPEED * dt;
-  const subdivisions = Math.max(1, Math.ceil(distance / 4));
-  const stepSize = distance / subdivisions;
+  for (const shooter of [0, 1] as const) {
+    const state = world.shooters[shooter];
+    if (!state.projectile) continue;
 
-  for (let index = 0; index < subdivisions; index++) {
-    const projectile = world.projectile;
-    if (!projectile) break;
+    const distance = PROJECTILE_SPEED * dt;
+    const subdivisions = Math.max(1, Math.ceil(distance / 4));
+    const stepSize = distance / subdivisions;
 
-    projectile.x += projectile.vx * stepSize;
-    projectile.y += projectile.vy * stepSize;
+    for (let index = 0; index < subdivisions; index++) {
+      const projectile = world.shooters[shooter].projectile;
+      if (!projectile) break;
 
-    if (projectile.x < BUBBLE_R) {
-      projectile.x = BUBBLE_R;
-      projectile.vx = Math.abs(projectile.vx);
-    }
-    if (projectile.x > W - BUBBLE_R) {
-      projectile.x = W - BUBBLE_R;
-      projectile.vx = -Math.abs(projectile.vx);
-    }
+      projectile.x += projectile.vx * stepSize;
+      projectile.y += projectile.vy * stepSize;
 
-    if (projectile.y - BUBBLE_R <= GRID_TOP) {
-      projectile.y = GRID_TOP + BUBBLE_R;
-      return land(world, events, projectile.x, projectile.y);
-    }
-
-    let hit = false;
-    for (let row = 0; row < world.grid.length; row++) {
-      for (let col = 0; col < rowLength(row, world.parity); col++) {
-        if (world.grid[row][col] === 0) continue;
-
-        const dx = cellX(row, col, world.parity) - projectile.x;
-        const dy = cellY(row) - projectile.y;
-        if (dx * dx + dy * dy < (2 * BUBBLE_R - 3) ** 2) {
-          hit = true;
-          break;
-        }
+      if (projectile.x < BUBBLE_R) {
+        projectile.x = BUBBLE_R;
+        projectile.vx = Math.abs(projectile.vx);
       }
-      if (hit) break;
-    }
+      if (projectile.x > W - BUBBLE_R) {
+        projectile.x = W - BUBBLE_R;
+        projectile.vx = -Math.abs(projectile.vx);
+      }
 
-    if (hit) return land(world, events, projectile.x, projectile.y);
+      if (projectile.y - BUBBLE_R <= GRID_TOP) {
+        projectile.y = GRID_TOP + BUBBLE_R;
+        const result = land(world, shooter, events, projectile.x, projectile.y);
+        if (result) return { events, result };
+        break;
+      }
+
+      let hit = false;
+      for (let row = 0; row < world.grid.length; row++) {
+        for (let col = 0; col < rowLength(row, world.parity); col++) {
+          if (world.grid[row][col] === 0) continue;
+
+          const dx = cellX(row, col, world.parity) - projectile.x;
+          const dy = cellY(row) - projectile.y;
+          if (dx * dx + dy * dy < (2 * BUBBLE_R - 3) ** 2) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) break;
+      }
+
+      if (hit) {
+        const result = land(world, shooter, events, projectile.x, projectile.y);
+        if (result) return { events, result };
+        break;
+      }
+    }
   }
 
   return { events, result: null };

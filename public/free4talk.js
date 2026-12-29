@@ -3,11 +3,22 @@ window.Free4Talk = function Free4Talk() {
         throw new Error('Not found parent window');
     }
 
-    const isDEV = window.location.href.indexOf('http://localhost:3456/') === 0;
+    const configuredParentOrigin =
+        new URLSearchParams(window.location.search).get('parentOrigin') ??
+        window.__FREE4TALK_PARENT_ORIGIN ??
+        null;
 
-    const PARENT_ORIGIN = isDEV
-        ? 'http://localhost:6969'
-        : 'https://www.free4talk.com';
+    let PARENT_ORIGIN = configuredParentOrigin;
+    if (!PARENT_ORIGIN) {
+        try {
+            PARENT_ORIGIN =
+                window.location.origin === window.parent.location.origin
+                    ? window.location.origin
+                    : 'https://www.free4talk.com';
+        } catch {
+            PARENT_ORIGIN = 'https://www.free4talk.com';
+        }
+    }
 
     const COMMAND = {
         ME: 'ME',

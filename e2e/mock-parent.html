@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bubble Shooter mock parent</title>
+    <style>
+      body {
+        margin: 0;
+        background: #0b1220;
+        color: #dbe9f5;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #app {
+        width: 520px;
+        height: 760px;
+        border: 1px solid #244;
+        background: #08111c;
+      }
+      #log {
+        white-space: pre-wrap;
+        padding: 0 12px 12px;
+        font: 12px/1.35 ui-monospace, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe id="app" src="/" title="client"></iframe>
+    <pre id="log"></pre>
+    <script>
+      const ORIGIN = location.origin;
+      const logEl = document.getElementById("log");
+      const log = (...parts) => {
+        logEl.textContent += parts.map((part) => String(part)).join(" ") + "\n";
+      };
+
+      // Serialized world produced by the real engine (see Task 8 generation).
+      const WORLD = JSON.parse(
+        '{"phase":"playing","grid":[[2,1,4,1,5,6,2,4,5,5,3],[2,4,4,2,4,4,4,1,5,5],[1,4,3,4,5,3,3,1,1,6,6],[6,4,2,3,3,2,2,1,1,5],[6,1,1,5,1,4,1,6,6,4,3]],"parity":0,"shooters":[{"shooterX":120,"angle":0,"current":6,"next":1,"projectile":null,"score":0},{"shooterX":360,"angle":0,"current":6,"next":1,"projectile":null,"score":0}],"shots":0,"lastRowShot":0,"effects":[],"shake":0}',
+      );
+
+      const PLAYERS = [
+        { id: "owner-1", seat: 1, ready: true },
+        { id: "guest-1", seat: 2, ready: true },
+      ];
+
+      const lobby = (revision, players = PLAYERS) => ({
+        v: 1,
+        kind: "LOBBY",
+        epoch: 0,
+        revision,
+        players,
+      });
+
+      const state = (revision, phase, extra = {}) => ({
+        v: 1,
+        kind: "STATE",
+        epoch: 1,
+        revision,
+        phase,
+        players: PLAYERS,
+        scores: [0, 0],
+        world: WORLD,
+        ...extra,
+      });
+
+      let script = lobby(2);
+
+      const app = document.getElementById("app");
+      const post = (message) => app.contentWindow.postMessage(message, ORIGIN);
+
+      const send = () => {
+        log("SEND", script?.kind, script?.revision, script?.phase ?? "");
+        post({ cmd: "MESSAGE", protocol: "TCP", to: "spec-1", data: script });
+      };
+
+      window.__mock = {
+        identity() {
+          post({
+            cmd: "ME",
+            from: "parent",
+            data: { id: "spec-1", role: "GUEST" },
+          });
+          post({
+            cmd: "PARTICIPANT_LIST",
+            from: "parent",
+            data: [
+              { id: "owner-1", role: "OWNER" },
+              { id: "guest-1", role: "GUEST" },
+            ],
+          });
+          post({ cmd: "DISPLAY_MODE", from: "parent", data: "NORMAL" });
+          post({ cmd: "READY", from: "parent", data: {} });
+        },
+        send(kind) {
+          if (kind === "lobby") script = lobby(2);
+          else if (kind === "live") script = state(1, "playing");
+          else if (kind === "paused") {
+            script = state(2, "paused", { pausedReason: "host" });
+          } else if (kind === "over") {
+            script = state(3, "over", {
+              scores: [30, 10],
+              result: { winner: 0, scores: [30, 10], reason: "wall" },
+            });
+          } else if (kind === "stale") {
+            script = state(1, "playing", { scores: [999, 999] });
+          } else if (kind === "duplicate") {
+            script = state(3, "over", {
+              scores: [888, 888],
+              result: { winner: 0, scores: [888, 888], reason: "wall" },
+            });
+          } else if (kind === "reset") {
+            script = lobby(3, [{ id: "owner-1", seat: 1, ready: true }]);
+          } else {
+            throw new Error(`unknown mock script: ${kind}`);
+          }
+          send();
+        },
+      };
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== ORIGIN || event.source !== app.contentWindow) return;
+        const message = event.data;
+        log("APP", JSON.stringify(message).slice(0, 300));
+        if (message?.cmd === "MESSAGE" && message.data?.kind === "HELLO") {
+          send();
+        }
+      });
+
+      app.addEventListener("load", () => {
+        setTimeout(() => window.__mock.identity(), 100);
+      });
+
+      log("MOCK PARENT READY");
+    </script>
+  </body>
+</html>

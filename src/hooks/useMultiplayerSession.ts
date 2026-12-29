@@ -1,0 +1,566 @@
+import { useCallback, useEffect, useRef } from "react";
+import { useSessionStore, type RosterEntry, type Role } from "../store/sessionStore";
+import { useFree4TalkStore } from "../store/free4talkStore";
+import {
+  applyClientState,
+  canStart,
+  createOwnerSession,
+  deserializeWorld,
+  endRound as endRoundSession,
+  mySeatFromState,
+  pause,
+  reduceOwnerMessage,
+  rematch as rematchSession,
+  resume,
+  serializeOwnerState,
+  startRound,
+  type ClientMessage,
+  type ClientSession,
+  type OwnerSession,
+  finishRound as finishRoundSession,
+  type SessionState,
+} from "../utils/multiplayer";
+import { startWorld, type BubbleShooterWorld, type MultiplayerResult } from "../utils/bubbleShooter";
+
+type Free4TalkClient = ReturnType<typeof window.Free4Talk>;
+type Me = { id: string; role: Role };
+
+type Free4TalkEvent<T> = CustomEvent<{ from: string; data: T }>;
+
+let sharedClient: Free4TalkClient | null = null;
+
+function getFree4TalkClient(): Free4TalkClient | null {
+  if (typeof window.Free4Talk !== "function") return null;
+  if (!sharedClient) sharedClient = window.Free4Talk();
+  return sharedClient;
+}
+
+export interface MultiplayerActions {
+  join: () => void;
+  setReady: (ready: boolean) => void;
+  aim: (angle: number) => void;
+  fire: () => void;
+  start: () => void;
+  rematch: () => void;
+  endRound: () => void;
+  resetSeats: () => void;  finishRound: (result: MultiplayerResult) => void;
+}
+
+export interface MultiplayerSession {
+  worldRef: React.MutableRefObject<BubbleShooterWorld | null>;
+  onFrame: (world: BubbleShooterWorld) => void;
+  actions: MultiplayerActions;
+}
+
+export function useMultiplayerSession(): MultiplayerSession {
+  const worldRef = useRef<BubbleShooterWorld | null>(null);
+  const ownerSessionRef = useRef<OwnerSession | null>(null);
+  const clientSessionRef = useRef<ClientSession | null>(null);
+  const meRef = useRef<Me | null>(null);
+  const rosterRef = useRef<RosterEntry[]>([]);
+  const parentReadyRef = useRef(false);
+  const initializedRef = useRef(false);
+  const aimRef = useRef(0);
+  const lastBroadcastRef = useRef(0);
+
+  const isOwner = useCallback(() => meRef.current?.role === "OWNER", []);
+
+  const fullRoster = useCallback((): RosterEntry[] => {
+    const me = meRef.current;
+    const roster = rosterRef.current;
+    if (!me) return roster;
+    if (roster.some((participant) => participant.id === me.id)) return roster;
+    return [me, ...roster];
+  }, []);
+
+  const ownerId = useCallback((): string | null => {
+    return (
+      fullRoster().find(
+        (participant) =>
+          participant.role === "OWNER" && participant.id !== meRef.current?.id,
+      )?.id ?? null
+    );
+  }, [fullRoster]);
+
+  const remoteIds = useCallback((): string[] => {
+    const meId = meRef.current?.id;
+    return fullRoster()
+      .filter((participant) => participant.id !== meId)
+      .map((participant) => participant.id);
+  }, [fullRoster]);
+
+  const sendTo = useCallback((to: string, state: SessionState) => {
+    const client = sharedClient;
+    if (!client || !to) return;
+    client.sendTcpMessage(to, state);
+  }, []);
+
+  const broadcast = useCallback((state: SessionState) => {
+    const ids = remoteIds();
+    if (ids.length === 0) return;
+    const client = sharedClient;
+    if (!client) return;
+    client.sendTcpMessage(ids, state);
+  }, [remoteIds]);
+
+  const applyRemoteState = useCallback((state: SessionState) => {
+    const current =
+      clientSessionRef.current ??
+      ({ state: null, lastRevisions: new Map<number, number>() } satisfies ClientSession);
+    const applied = applyClientState(current, state);
+    clientSessionRef.current = applied.session;
+
+    const next = applied.session.state;
+    const me = meRef.current;
+    const seat = me ? mySeatFromState(next, me.id) : null;
+
+    worldRef.current =
+      next && next.kind === "STATE" ? deserializeWorld(next.world) : null;
+
+    useSessionStore.getState().setSession(next);
+    useSessionStore.getState().setMySeat(seat);
+    useSessionStore.getState().setIsOwner(false);
+    useSessionStore.getState().setIsSpectator(
+      me?.role === "GUEST" && seat === null && next !== null,
+    );
+    if (applied.changed && useSessionStore.getState().handshake === "connecting") {
+      useSessionStore.getState().setHandshake("ready");
+    }
+  }, []);
+
+  const setOwnerSession = useCallback((next: OwnerSession) => {
+    ownerSessionRef.current = next;
+    worldRef.current = next.world;
+    const state = serializeOwnerState(next);
+    useSessionStore.getState().setSession(state);
+    useSessionStore.getState().setMySeat(1);
+    useSessionStore.getState().setIsOwner(true);
+    useSessionStore.getState().setIsSpectator(false);
+  }, []);
+
+  const handleOwnerMessage = useCallback(
+    (from: string, message: ClientMessage) => {
+      const owner = ownerSessionRef.current;
+      if (!owner) return;
+
+      const { session: next, reply } = reduceOwnerMessage(
+        owner,
+        from,
+        message,
+        rosterRef.current,
+      );
+      if (!reply) return;
+
+      setOwnerSession(next);
+      if (message.kind === "HELLO") sendTo(from, reply);
+      else broadcast(reply);
+    },
+    [broadcast, sendTo, setOwnerSession],
+  );
+
+  const initialize = useCallback(() => {
+    if (initializedRef.current) return;
+    if (window.parent === window) {
+      useSessionStore.getState().setHandshake("error");
+      useSessionStore.getState().setError(
+        "This app must run inside Free4Talk.",
+      );
+      return;
+    }
+    const me = meRef.current;
+    if (!me) return;
+
+    initializedRef.current = true;
+
+    if (me.role === "OWNER") {
+      const owner = createOwnerSession(me.id);
+      setOwnerSession(owner);
+      useSessionStore.getState().setHandshake("ready");
+      broadcast(serializeOwnerState(owner));
+      return;
+    }
+
+    const owner = ownerId();
+    if (!owner) {
+      useSessionStore.getState().setHandshake("host-lost");
+      useSessionStore.getState().setError("The room host is no longer available.");
+      return;
+    }
+
+    clientSessionRef.current = {
+      state: null,
+      lastRevisions: new Map<number, number>(),
+    };
+    useSessionStore.getState().setIsOwner(false);
+    useSessionStore.getState().setIsSpectator(false);
+    useSessionStore.getState().setHandshake("connecting");
+    const hello: ClientMessage = { v: 1, kind: "HELLO" };
+    sharedClient?.sendTcpMessage(owner, hello);
+  }, [broadcast, ownerId, setOwnerSession]);
+
+  const onMe = useCallback((event: Event) => {
+    const { data: me } = (event as Free4TalkEvent<{ id: string; role: Role }>)
+      .detail;
+    const parsed: Me = { id: me.id, role: me.role };
+    meRef.current = parsed;
+    useSessionStore.getState().setMe(parsed);
+    if (parentReadyRef.current) initialize();
+  }, [initialize]);
+
+  const onParticipantList = useCallback((event: Event) => {
+    const list = (event as Free4TalkEvent<{ id: string; role: Role }[]>)
+      .detail.data;
+    const remote = list
+      .filter((participant) => participant.id !== meRef.current?.id)
+      .map((participant) => ({ id: participant.id, role: participant.role }));
+    rosterRef.current = remote;
+    useSessionStore.getState().setRemoteRoster(remote);
+
+    if (isOwner()) {
+      const owner = ownerSessionRef.current;
+      if (owner) {
+        const present = new Set(remote.map((participant) => participant.id));
+        const departed = [owner.players[0], owner.players[1]].find(
+          (player) => player !== null && !present.has(player.id),
+        );
+        if (departed) {
+          const next = pause(owner, "player-left");
+          setOwnerSession(next);
+          broadcast(serializeOwnerState(next));
+          return;
+        }
+        broadcast(serializeOwnerState(owner));
+      }
+      return;
+    }
+
+    const owner = ownerId();
+    if (!owner) {
+      if (useSessionStore.getState().session !== null) {
+        useSessionStore.getState().setHandshake("host-lost");
+        useSessionStore.getState().setError(
+          "The room host is no longer available.",
+        );
+      }
+      return;
+    }
+
+    if (!meRef.current || !parentReadyRef.current) return;
+
+    const session = useSessionStore.getState().session;
+    const handshake = useSessionStore.getState().handshake;
+    if (session === null || handshake === "host-lost") {
+      useSessionStore.getState().setHandshake("connecting");
+      const hello: ClientMessage = { v: 1, kind: "HELLO" };
+      sharedClient?.sendTcpMessage(owner, hello);
+    }
+  }, [broadcast, isOwner, ownerId, setOwnerSession]);
+
+  const onDisplayMode = useCallback(
+    (event: Event) => {
+      const mode = (event as Free4TalkEvent<"NORMAL" | "MINIMIZED">).detail.data;
+      useFree4TalkStore.getState().setDisplayMode(mode);
+
+      if (!isOwner()) return;
+      const owner = ownerSessionRef.current;
+      if (!owner) return;
+
+      if (mode === "MINIMIZED") {
+        if (owner.phase === "playing") {
+          setOwnerSession(pause(owner, "host"));
+          broadcast(serializeOwnerState(ownerSessionRef.current!));
+        }
+        return;
+      }
+
+      if (owner.phase === "paused" && owner.pausedReason === "host") {
+        if (owner.players[0] && owner.players[1]) {
+          setOwnerSession(resume(owner, true));
+          broadcast(serializeOwnerState(ownerSessionRef.current!));
+        }
+      }
+    },
+    [broadcast, isOwner, setOwnerSession],
+  );
+
+  const onReady = useCallback(() => {
+    parentReadyRef.current = true;
+    useFree4TalkStore.getState().setReady(true);
+    initialize();
+  }, [initialize]);
+
+  const onMessage = useCallback(
+    (event: Event) => {
+      const { from, data } = (event as Free4TalkEvent<unknown>).detail;
+      if (!data || typeof data !== "object") return;
+      const incoming = data as ClientMessage | SessionState;
+
+      if (
+        incoming.kind === "HELLO" ||
+        incoming.kind === "JOIN" ||
+        incoming.kind === "READY" ||
+        incoming.kind === "FIRE"
+      ) {
+        if (isOwner()) handleOwnerMessage(from, incoming);
+        return;
+      }
+
+      if (incoming.kind === "LOBBY" || incoming.kind === "STATE") {
+        if (isOwner()) return;
+        applyRemoteState(incoming);
+      }
+    },
+    [applyRemoteState, handleOwnerMessage, isOwner],
+  );
+
+  const handleVisibility = useCallback(() => {
+    if (!isOwner()) return;
+    const owner = ownerSessionRef.current;
+    if (!owner) return;
+
+    if (document.hidden) {
+      if (owner.phase === "playing") {
+        setOwnerSession(pause(owner, "host"));
+        broadcast(serializeOwnerState(ownerSessionRef.current!));
+      }
+      return;
+    }
+
+    if (owner.phase === "paused" && owner.pausedReason === "host") {
+      if (owner.players[0] && owner.players[1]) {
+        setOwnerSession(resume(owner, true));
+        broadcast(serializeOwnerState(ownerSessionRef.current!));
+      }
+    }
+  }, [broadcast, isOwner, setOwnerSession]);
+
+  const join = useCallback(() => {
+    if (isOwner()) return;
+    const me = meRef.current;
+    const session = useSessionStore.getState().session;
+    if (!me || me.role !== "GUEST" || !session || session.kind !== "LOBBY") return;
+    if (mySeatFromState(session, me.id) !== null) return;
+    const owner = ownerId();
+    if (!owner) return;
+    const message: ClientMessage = { v: 1, kind: "JOIN", seat: 2 };
+    sharedClient?.sendTcpMessage(owner, message);
+  }, [isOwner, ownerId]);
+
+  const setReady = useCallback(
+    (ready: boolean) => {
+      const me = meRef.current;
+      const session = useSessionStore.getState().session;
+      if (!me || !session || session.kind !== "LOBBY") return;
+      if (mySeatFromState(session, me.id) === null) return;
+
+      if (isOwner()) {
+        const owner = ownerSessionRef.current;
+        if (!owner) return;
+        const message: ClientMessage = { v: 1, kind: "READY", epoch: 0, ready };
+        const { session: next, reply } = reduceOwnerMessage(
+          owner,
+          me.id,
+          message,
+          rosterRef.current,
+        );
+        if (!reply) return;
+        setOwnerSession(next);
+        broadcast(reply);
+        return;
+      }
+
+      const owner = ownerId();
+      if (!owner) return;
+      const message: ClientMessage = { v: 1, kind: "READY", epoch: 0, ready };
+      sharedClient?.sendTcpMessage(owner, message);
+    },
+    [broadcast, isOwner, ownerId, setOwnerSession],
+  );
+
+  const aim = useCallback((angle: number) => {
+    aimRef.current = angle;
+    const owner = ownerSessionRef.current;
+    if (owner?.world && isOwner()) {
+      owner.world.shooters[0].angle = angle;
+      worldRef.current = owner.world;
+    }
+  }, [isOwner]);
+
+  const fire = useCallback(() => {
+    if (isOwner()) {
+      const owner = ownerSessionRef.current;
+      const me = meRef.current;
+      if (!owner || owner.phase !== "playing" || !owner.world || !me) return;
+      const shooter = 0;
+      if (owner.world.shooters[shooter].projectile) return;
+      const message: ClientMessage = {
+        v: 1,
+        kind: "FIRE",
+        epoch: owner.epoch,
+        shooter,
+        angle: owner.world.shooters[shooter].angle,
+      };
+      const { session: next, reply } = reduceOwnerMessage(
+        owner,
+        me.id,
+        message,
+        rosterRef.current,
+      );
+      if (!reply) return;
+      setOwnerSession(next);
+      broadcast(reply);
+      return;
+    }
+
+    const me = meRef.current;
+    const session = useSessionStore.getState().session;
+    if (!me || me.role !== "GUEST" || !session || session.kind !== "STATE") return;
+    const seat = mySeatFromState(session, me.id);
+    if (seat === null) return;
+    const owner = ownerId();
+    if (!owner) return;
+    const message: ClientMessage = {
+      v: 1,
+      kind: "FIRE",
+      epoch: session.epoch,
+      shooter: seat === 1 ? 0 : 1,
+      angle: aimRef.current,
+    };
+    sharedClient?.sendTcpMessage(owner, message);
+  }, [broadcast, isOwner, ownerId, setOwnerSession]);
+
+  const start = useCallback(() => {
+    if (!isOwner()) return;
+    const owner = ownerSessionRef.current;
+    if (!owner || !canStart(owner)) return;
+    const next = startRound(owner, startWorld);
+    setOwnerSession(next);
+    broadcast(serializeOwnerState(next));
+  }, [broadcast, isOwner, setOwnerSession]);
+
+  const rematch = useCallback(() => {
+    if (!isOwner()) return;
+    const owner = ownerSessionRef.current;
+    if (!owner || owner.phase !== "over") return;
+    const next = rematchSession(owner, startWorld);
+    setOwnerSession(next);
+    broadcast(serializeOwnerState(next));
+  }, [broadcast, isOwner, setOwnerSession]);
+
+  const endRound = useCallback(() => {
+    if (!isOwner()) return;
+    const owner = ownerSessionRef.current;
+    if (!owner) return;
+    const next = endRoundSession(owner);
+    setOwnerSession(next);
+    worldRef.current = null;
+    broadcast(serializeOwnerState(next));
+  }, [broadcast, isOwner, setOwnerSession]);
+
+  const resetSeats = useCallback(() => {
+    if (!isOwner()) return;
+    const owner = ownerSessionRef.current;
+    if (!owner) return;
+    const next = endRoundSession(owner);
+    setOwnerSession(next);
+    worldRef.current = null;
+    broadcast(serializeOwnerState(next));
+  }, [broadcast, isOwner, setOwnerSession]);
+
+  const finishRound = useCallback(
+    (result: MultiplayerResult) => {
+      if (!isOwner()) return;
+      const owner = ownerSessionRef.current;
+      if (!owner) return;
+      const next = finishRoundSession(owner, result);
+      setOwnerSession(next);
+      broadcast(serializeOwnerState(next));
+    },
+    [broadcast, isOwner, setOwnerSession],
+  );
+
+  const onFrame = useCallback(
+    (world: BubbleShooterWorld) => {
+      if (!isOwner()) return;
+      const owner = ownerSessionRef.current;
+      if (!owner || owner.world !== world) return;
+      worldRef.current = world;
+
+      const now = performance.now();
+      const alive =
+        world.shooters.some((shooter) => shooter.projectile !== null) ||
+        world.effects.length > 0;
+      if (!alive) return;
+      if (now - lastBroadcastRef.current < 50) return;
+      lastBroadcastRef.current = now;
+      // Every broadcast that carries a moving world needs a new revision,
+      // otherwise clients would treat the newer snapshot as a duplicate and
+      // keep rendering the first frame of that revision. Update the owner
+      // session ref without touching the store: intermediate frames are not
+      // UI state and must not re-render the app at 20 Hz.
+      const current = ownerSessionRef.current;
+      if (!current) return;
+      const next = { ...current, revision: current.revision + 1 };
+      ownerSessionRef.current = next;
+      broadcast(serializeOwnerState(next));
+    },
+    [broadcast, isOwner],
+  );
+
+  useEffect(() => {
+    if (window.parent === window) {
+      useSessionStore.getState().setHandshake("error");
+      useSessionStore.getState().setError(
+        "This app must run inside Free4Talk.",
+      );
+      return;
+    }
+
+    const client = getFree4TalkClient();
+    if (!client) {
+      useSessionStore.getState().setHandshake("error");
+      useSessionStore.getState().setError(
+        "Free4Talk client unavailable.",
+      );
+      return;
+    }
+
+    const handleMe = (event: Event) => onMe(event);
+    const handleRoster = (event: Event) => onParticipantList(event);
+    const handleDisplay = (event: Event) => onDisplayMode(event);
+    const handleReady = () => onReady();
+    const handleMessage = (event: Event) => onMessage(event);
+
+    window.addEventListener("free4talk:me", handleMe);
+    window.addEventListener("free4talk:participant-list", handleRoster);
+    window.addEventListener("free4talk:display-mode", handleDisplay);
+    window.addEventListener("free4talk:ready", handleReady);
+    window.addEventListener("free4talk:message", handleMessage);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    const timeoutId = setTimeout(() => client.sendReady(), 100);
+
+    return () => {
+      clearTimeout(timeoutId);
+      window.removeEventListener("free4talk:me", handleMe);
+      window.removeEventListener("free4talk:participant-list", handleRoster);
+      window.removeEventListener("free4talk:display-mode", handleDisplay);
+      window.removeEventListener("free4talk:ready", handleReady);
+      window.removeEventListener("free4talk:message", handleMessage);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [
+    onDisplayMode,
+    onMe,
+    onMessage,
+    onParticipantList,
+    onReady,
+    handleVisibility,
+  ]);
+
+return {
+    worldRef,
+    onFrame,
+    actions: { join, setReady, aim, fire, start, rematch, endRound, resetSeats, finishRound },
+  };
+}

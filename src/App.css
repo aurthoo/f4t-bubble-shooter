@@ -266,3 +266,320 @@ canvas {
 .footer a:hover {
   color: #ffd76e;
 }
+
+.lobby {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(5, 10, 20, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.lobby-card {
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 18px;
+  background: #172033;
+  color: #e8eefc;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.lobby-title {
+  font-size: clamp(22px, 6cqi, 28px);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.lobby-subtitle {
+  margin: 6px 0 18px;
+  color: #9fb0c8;
+  font-size: 14px;
+}
+
+.seat-strip {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.seat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #1e293b;
+}
+
+.seat-label {
+  min-width: 76px;
+  color: #9fb0c8;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.seat .profile-name {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.state {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.state.ready {
+  color: #6ee7a8;
+}
+
+.state.not-ready,
+.state.open {
+  color: #f0b36b;
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 215, 110, 0.16);
+  color: #ffd76e;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.roster {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.roster-title {
+  color: #9fb0c8;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.roster-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #1b2436;
+}
+
+.roster-row.spectator {
+  opacity: 0.82;
+}
+
+.roster-row .profile-name {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.role {
+  color: #9fb0c8;
+  font-size: 12px;
+}
+
+.roster-empty {
+  padding: 8px 10px;
+  color: #6f7f96;
+  font-size: 12px;
+}
+
+.lobby-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.reason {
+  color: #f0b36b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.spectator-note {
+  padding: 12px;
+  border-radius: 12px;
+  background: #1e293b;
+  color: #9fb0c8;
+  font-size: 14px;
+  text-align: center;
+}
+
+.profile-name {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.profile-name iframe {
+  width: 140px;
+  max-width: 100%;
+  height: 22px;
+  border: 0;
+  background: transparent;
+}
+
+.profile-fallback {
+  color: #cfd8e6;
+  font-size: 14px;
+}
+
+@media (max-width: 420px) {
+  .lobby {
+    padding: 10px;
+  }
+
+  .lobby-card {
+    padding: 16px;
+  }
+
+  .seat-label {
+    min-width: 64px;
+  }
+
+  .profile-name iframe {
+    width: 96px;
+  }
+}
+
+
+/* Two-player HUD and result/pause overlays */
+.hud-scores {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.hud-player {
+  flex: 1;
+  min-width: 0;
+  background: rgba(8, 17, 28, .72);
+  border: 1px solid rgba(120, 190, 255, .25);
+  border-radius: 12px;
+  padding: 8px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.hud-player.is-local {
+  border-color: rgba(125, 255, 176, .55);
+}
+
+.hud-player small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: .08em;
+  color: #9fc4e0;
+}
+
+.hud-player span {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-round,
+.hud-best {
+  min-width: 74px;
+  background: rgba(8, 17, 28, .72);
+  border: 1px solid rgba(120, 190, 255, .25);
+  border-radius: 12px;
+  padding: 8px 12px;
+  text-align: center;
+}
+
+.hud-round small,
+.hud-best small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: .08em;
+  color: #9fc4e0;
+}
+
+.hud-round span,
+.hud-best span {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.paused-reason,
+.result-outcome,
+.waiting,
+.spectator-note {
+  color: #b9d3e8;
+  margin: 10px 0;
+}
+
+.result-scores {
+  margin: 12px 0;
+}
+
+.result-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  width: min(320px, 80vw);
+  margin: 6px 0;
+  font-size: 20px;
+}
+
+.result-row span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.winner {
+  color: #7dffb0;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.draw {
+  color: #ffd479;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.host-actions {
+  justify-content: center;
+}
+
+.spectator-note {
+  font-size: 13px;
+  color: #9fc4e0;
+}
+
+@media (max-width: 420px) {
+  .hud-scores {
+    flex-wrap: wrap;
+  }
+
+  .hud-round,
+  .hud-best {
+    min-width: 0;
+    flex: 1;
+  }
+}

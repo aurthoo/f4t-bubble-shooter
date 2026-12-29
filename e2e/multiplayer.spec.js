@@ -1,0 +1,179 @@
+import { test, expect } from "@playwright/test";
+
+const HARNESS = "/e2e/harness.html";
+
+const ownerFrame = (page) => page.frameLocator("#owner");
+const guestFrame = (page) => page.frameLocator("#guest");
+
+async function openHarness(page) {
+  await page.goto(HARNESS);
+  await expect(ownerFrame(page).locator(".lobby-title")).toHaveText(
+    "Bubble Shooter",
+  );
+  await expect(guestFrame(page).locator(".lobby-title")).toHaveText(
+    "Bubble Shooter",
+  );
+}
+
+async function startGame(page) {
+  const owner = ownerFrame(page);
+  const guest = guestFrame(page);
+
+  await guest.getByRole("button", { name: "JOIN AS P2" }).click();
+  await expect(owner.getByText("Player 2").first()).toBeVisible();
+
+  await owner.getByRole("button", { name: "READY" }).click();
+  await guest.getByRole("button", { name: "READY" }).click();
+  await expect(owner.getByRole("button", { name: "START" })).toBeEnabled();
+
+  await owner.getByRole("button", { name: "START" }).click();
+  await expect(owner.locator("canvas")).toBeVisible();
+  await expect(guest.locator("canvas")).toBeVisible();
+}
+
+const scores = async (frame) => {
+  const players = frame.locator(".hud-player");
+  const read = async (index) =>
+    Number((await players.nth(index).locator("span").textContent()) ?? 0);
+  return { p1: await read(0), p2: await read(1) };
+};
+
+const fire = async (frame, x = 240, y = 320) => {
+  await frame.locator("#wrap").click({ position: { x, y } });
+};
+
+test("lobby renders and start is gated until both players are ready", async ({
+  page,
+}) => {
+  await openHarness(page);
+
+  const owner = ownerFrame(page);
+  await expect(owner.getByRole("button", { name: "START" })).toBeDisabled();
+  await expect(owner.getByText("Waiting for opponent")).toBeVisible();
+
+  const guest = guestFrame(page);
+  await expect(guest.getByRole("button", { name: "JOIN AS P2" })).toBeVisible();
+  await expect(guest.getByText("Host · P1").first()).toBeVisible();
+});
+
+test("guest joins, both ready, owner starts, both fire and converge", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+
+  const ownerScores = async () => scores(ownerFrame(page));
+  const guestScores = async () => scores(guestFrame(page));
+
+  for (let index = 0; index < 30; index += 1) {
+    const y = 260 + (index % 4) * 50;
+    await fire(ownerFrame(page), 240, y);
+    await fire(guestFrame(page), 240, y);
+    await page.waitForTimeout(200);
+  }
+
+  const finalOwner = await ownerScores();
+  const finalGuest = await guestScores();
+  expect(finalOwner).toEqual(finalGuest);
+
+  const ownerRound = await ownerFrame(page).locator(".hud-round span").textContent();
+  const guestRound = await guestFrame(page).locator(".hud-round span").textContent();
+  expect(ownerRound).toBe(guestRound);
+});
+
+test("host minimize pauses and restore resumes", async ({ page }) => {
+  await openHarness(page);
+  await startGame(page);
+
+  await page.evaluate(() => window.__harness.minimizeOwner());
+  await expect(ownerFrame(page).locator(".overlay-paused")).toBeVisible();
+  await expect(guestFrame(page).locator(".overlay-paused")).toBeVisible();
+
+  await page.evaluate(() => window.__harness.restoreOwner());
+  await expect(ownerFrame(page).locator(".overlay-paused")).toBeHidden();
+  await expect(guestFrame(page).locator(".overlay-paused")).toBeHidden();
+});
+
+test("guest leave pauses the round and a new id must reset before joining", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+
+  await page.evaluate(() => window.__harness.reloadGuest("guest-99"));
+
+  await expect(ownerFrame(page).locator(".overlay-paused")).toBeVisible();
+  await expect(
+    ownerFrame(page).getByText("A player has left the round."),
+  ).toBeVisible();
+
+  await ownerFrame(page)
+    .getByRole("button", { name: "END ROUND / BACK TO LOBBY" })
+    .click();
+
+  const refreshedGuest = guestFrame(page);
+  await expect(refreshedGuest.getByRole("button", { name: "JOIN AS P2" })).toBeVisible();
+
+  await ownerFrame(page).getByRole("button", { name: "READY" }).click();
+  await refreshedGuest.getByRole("button", { name: "JOIN AS P2" }).click();
+  await refreshedGuest.getByRole("button", { name: "READY" }).click();
+  await expect(ownerFrame(page).getByRole("button", { name: "START" })).toBeEnabled();
+});
+
+test("a late join during a game is a spectator and cannot fire", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+  await page.waitForTimeout(500);
+
+  const before = await scores(ownerFrame(page));
+  expect(before.p1 + before.p2).toBeGreaterThanOrEqual(0);
+
+  await page.evaluate(() => window.__harness.lateJoin());
+
+  const late = page.frameLocator("#late-1");
+  await expect(late.locator("canvas")).toBeVisible();
+  await expect(late.locator(".hud-player").first().locator("small")).toHaveText(
+    "P1",
+  );
+  await expect(late.locator(".hud-player").nth(1).locator("small")).toHaveText(
+    "P2",
+  );
+
+  await fire(late, 240, 320);
+  await fire(late, 120, 400);
+  await page.waitForTimeout(1200);
+
+  expect(await scores(ownerFrame(page))).toEqual(before);
+  expect(await scores(late)).toEqual(before);
+});
+
+test.describe("small phone viewport", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the app fits without horizontal overflow", async ({ page }) => {
+    await openHarness(page);
+
+    await page.locator("#owner").evaluate((element) => {
+      element.style.width = "390px";
+    });
+    await page.locator("#guest").evaluate((element) => {
+      element.style.width = "390px";
+    });
+
+    const overflowFor = async (id) => {
+      const handle = await page.$(`#${id}`);
+      const frame = await handle.contentFrame();
+      return frame.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+    };
+
+    const ownerOverflow = await overflowFor("owner");
+    const guestOverflow = await overflowFor("guest");
+
+    expect(ownerOverflow).toBeLessThanOrEqual(1);
+    expect(guestOverflow).toBeLessThanOrEqual(1);
+  });
+});

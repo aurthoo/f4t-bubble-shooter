@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bubble Shooter multiplayer harness</title>
+    <style>
+      body {
+        margin: 0;
+        background: #0b1220;
+        color: #dbe9f5;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #stage {
+        display: flex;
+        gap: 12px;
+        padding: 12px;
+        flex-wrap: wrap;
+      }
+      iframe {
+        width: 520px;
+        height: 760px;
+        border: 1px solid #244;
+        background: #08111c;
+      }
+      #log {
+        white-space: pre-wrap;
+        padding: 0 12px 12px;
+        font: 12px/1.35 ui-monospace, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <iframe id="owner" src="/" title="owner"></iframe>
+      <iframe id="guest" src="/" title="guest"></iframe>
+    </div>
+    <pre id="log"></pre>
+    <script>
+      const ORIGIN = location.origin;
+      const logEl = document.getElementById("log");
+      const log = (...parts) => {
+        logEl.textContent +=
+          parts.map((part) => String(part)).join(" ") + "\n";
+      };
+
+      const identities = {
+        owner: { id: "local-1", role: "OWNER" },
+        guest: { id: "guest-1", role: "GUEST" },
+      };
+
+      let seq = 0;
+
+      const rosterFor = (key) =>
+        Object.entries(identities)
+          .filter(([other]) => other !== key)
+          .map(([, participant]) => ({ ...participant }));
+
+      const post = (frame, message) =>
+        frame.contentWindow.postMessage(message, ORIGIN);
+
+      const sendIdentity = (frame, key) => {
+        const participant = identities[key];
+        post(frame, {
+          cmd: "ME",
+          from: "parent",
+          data: { id: participant.id, role: participant.role },
+        });
+        post(frame, {
+          cmd: "PARTICIPANT_LIST",
+          from: "parent",
+          data: rosterFor(key),
+        });
+        post(frame, {
+          cmd: "DISPLAY_MODE",
+          from: "parent",
+          data: "NORMAL",
+        });
+        post(frame, { cmd: "READY", from: "parent", data: {} });
+      };
+
+      const sendRoster = (key) => {
+        const frame = document.getElementById(key);
+        if (!frame) return;
+        post(frame, {
+          cmd: "PARTICIPANT_LIST",
+          from: "parent",
+          data: rosterFor(key),
+        });
+      };
+
+      const broadcastRoster = () => {
+        for (const key of Object.keys(identities)) sendRoster(key);
+      };
+
+      const wire = (frame, key) => {
+        frame.addEventListener("load", () => {
+          frame.dataset.wired = "0";
+          setTimeout(() => sendIdentity(frame, key), 50);
+        });
+
+        window.addEventListener("message", (event) => {
+          if (event.origin !== ORIGIN || event.source !== frame.contentWindow) {
+            return;
+          }
+          const message = event.data;
+          log("APP", key, JSON.stringify(message));
+
+          if (message?.cmd === "READY") {
+            if (frame.dataset.wired !== "1") {
+              frame.dataset.wired = "1";
+              sendIdentity(frame, key);
+            }
+            return;
+          }
+
+          for (const other of Object.keys(identities)) {
+            if (other === key) continue;
+            const target = document.getElementById(other);
+            if (!target) continue;
+            post(target, { ...message, from: identities[key].id });
+            const data = message?.data ?? {};
+            log(
+              "RELAY→",
+              other,
+              message?.cmd,
+              data.kind ?? "",
+              `epoch:${data.epoch ?? "-"}`,
+              `rev:${data.revision ?? "-"}`,
+            );
+          }
+        });
+      };
+
+      const addFrame = (key, id, role = "GUEST") => {
+        identities[key] = { id, role };
+        const frame = document.createElement("iframe");
+        frame.id = key;
+        frame.src = "/";
+        frame.title = key;
+        document.getElementById("stage").appendChild(frame);
+        wire(frame, key);
+        return frame;
+      };
+
+      wire(document.getElementById("owner"), "owner");
+      wire(document.getElementById("guest"), "guest");
+
+      // Test-only controls: a late join with a fresh id, and a guest refresh
+      // that keeps a fresh id so the host must treat it as a new player.
+      window.__harness = {
+        lateJoin() {
+          const key = `late-${++seq}`;
+          const frame = addFrame(key, `late-${seq}`);
+          broadcastRoster();
+          return frame;
+        },
+        reloadGuest(id = `guest-${++seq}`) {
+          identities.guest = { id, role: "GUEST" };
+          broadcastRoster();
+          document.getElementById("guest").contentWindow.location.reload();
+        },
+        reloadOwner(id = `owner-${++seq}`) {
+          identities.owner = { id, role: "OWNER" };
+          broadcastRoster();
+          document.getElementById("owner").contentWindow.location.reload();
+        },
+        minimizeOwner() {
+          post(document.getElementById("owner"), {
+            cmd: "DISPLAY_MODE",
+            from: "parent",
+            data: "MINIMIZED",
+          });
+        },
+        restoreOwner() {
+          post(document.getElementById("owner"), {
+            cmd: "DISPLAY_MODE",
+            from: "parent",
+            data: "NORMAL",
+          });
+        },
+        ids() {
+          return { ...identities };
+        },
+      };
+
+      log("HARNESS READY");
+    </script>
+  </body>
+</html>
