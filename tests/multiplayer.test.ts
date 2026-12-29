@@ -1,4 +1,11 @@
 import { describe, expect, test } from "vitest";
+import { aimAngleFromPoint } from "../src/utils/aim";
+import {
+  MAX_ANGLE,
+  startWorld,
+  type BubbleShooterWorld,
+} from "../src/utils/bubbleShooter";
+import { shortId, startReason } from "../src/utils/lobby";
 import {
   MULTIPLAYER_PROTOCOL_VERSION,
   applyClientState,
@@ -8,10 +15,10 @@ import {
   endRound,
   finishRound,
   mySeatFromState,
+  pause,
   reduceOwnerMessage,
   rematch,
   resolveHostRole,
-  pause,
   resume,
   serializeOwnerState,
   serializeWorld,
@@ -24,9 +31,6 @@ import {
   type OwnerSession,
   type SeatPlayer,
 } from "../src/utils/multiplayer";
-import { MAX_ANGLE, startWorld, type BubbleShooterWorld } from "../src/utils/bubbleShooter";
-import { shortId, startReason } from "../src/utils/lobby";
-import { aimAngleFromPoint } from "../src/utils/aim";
 
 function seat(id: string, seat: 1 | 2, ready = true): SeatPlayer {
   return { id, seat, ready };
@@ -91,15 +95,32 @@ function session(
 ): ClientSession {
   return {
     state,
-    lastRevisions: new Map(Object.entries(revisions).map(([key, value]) => [Number(key), value])),
+    lastRevisions: new Map(
+      Object.entries(revisions).map(([key, value]) => [Number(key), value]),
+    ),
   };
 }
 
 function startedSession(): OwnerSession {
   let current = createOwnerSession("host");
-  current = reduceOwnerMessage(current, "host", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster).session;
-  current = reduceOwnerMessage(current, "guest", { v: 1, kind: "JOIN", seat: 2 }, guestRoster).session;
-  current = reduceOwnerMessage(current, "guest", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster).session;
+  current = reduceOwnerMessage(
+    current,
+    "host",
+    { v: 1, kind: "READY", epoch: 0, ready: true },
+    guestRoster,
+  ).session;
+  current = reduceOwnerMessage(
+    current,
+    "guest",
+    { v: 1, kind: "JOIN", seat: 2 },
+    guestRoster,
+  ).session;
+  current = reduceOwnerMessage(
+    current,
+    "guest",
+    { v: 1, kind: "READY", epoch: 0, ready: true },
+    guestRoster,
+  ).session;
   return startRound(current, startWorld);
 }
 
@@ -150,8 +171,12 @@ describe("client state application", () => {
     expect(applied.session.state).toEqual(lobbyState(2));
     expect(applied.session.lastRevisions.get(0)).toBe(2);
 
-    expect(applyClientState(applied.session, lobbyState(2)).changed).toBe(false);
-    expect(applyClientState(applied.session, lobbyState(1)).changed).toBe(false);
+    expect(applyClientState(applied.session, lobbyState(2)).changed).toBe(
+      false,
+    );
+    expect(applyClientState(applied.session, lobbyState(1)).changed).toBe(
+      false,
+    );
   });
 
   test("switches epochs, resets revisions, and ignores older epochs", () => {
@@ -166,7 +191,8 @@ describe("client state application", () => {
     const switched = applyClientState(current, liveState(2, 1, makeWorld()));
     expect(switched.changed).toBe(true);
     expect(switched.session.state?.kind).toBe("STATE");
-    if (switched.session.state?.kind !== "STATE") throw new Error("expected live state");
+    if (switched.session.state?.kind !== "STATE")
+      throw new Error("expected live state");
     expect(switched.session.state.epoch).toBe(2);
     expect(switched.session.lastRevisions.has(1)).toBe(false);
     expect(switched.session.lastRevisions.get(2)).toBe(1);
@@ -239,50 +265,106 @@ describe("owner session", () => {
   test("JOIN assigns seat 2 only for a valid lobby guest", () => {
     const base = createOwnerSession("host");
 
-    const ownerJoin = reduceOwnerMessage(base, "host", { v: 1, kind: "JOIN", seat: 2 }, guestRoster);
+    const ownerJoin = reduceOwnerMessage(
+      base,
+      "host",
+      { v: 1, kind: "JOIN", seat: 2 },
+      guestRoster,
+    );
     expect(ownerJoin.reply).toBeUndefined();
     expect(ownerJoin.session.players[1]).toBeNull();
     expect(ownerJoin.session.revision).toBe(0);
 
-    const nonRoster = reduceOwnerMessage(base, "ghost", { v: 1, kind: "JOIN", seat: 2 }, guestRoster);
+    const nonRoster = reduceOwnerMessage(
+      base,
+      "ghost",
+      { v: 1, kind: "JOIN", seat: 2 },
+      guestRoster,
+    );
     expect(nonRoster.reply).toBeUndefined();
     expect(nonRoster.session.players[1]).toBeNull();
 
-    const valid = reduceOwnerMessage(base, "guest", { v: 1, kind: "JOIN", seat: 2 }, guestRoster);
+    const valid = reduceOwnerMessage(
+      base,
+      "guest",
+      { v: 1, kind: "JOIN", seat: 2 },
+      guestRoster,
+    );
     expect(valid.reply?.kind).toBe("LOBBY");
     if (valid.reply?.kind !== "LOBBY") throw new Error("expected lobby reply");
-    expect(valid.session.players[1]).toEqual({ id: "guest", seat: 2, ready: false });
+    expect(valid.session.players[1]).toEqual({
+      id: "guest",
+      seat: 2,
+      ready: false,
+    });
     expect(valid.session.revision).toBe(1);
-    expect(valid.reply.players[1]).toEqual({ id: "guest", seat: 2, ready: false });
+    expect(valid.reply.players[1]).toEqual({
+      id: "guest",
+      seat: 2,
+      ready: false,
+    });
     expect(valid.reply.revision).toBe(1);
 
-    const again = reduceOwnerMessage(valid.session, "guest", { v: 1, kind: "JOIN", seat: 2 }, guestRoster);
+    const again = reduceOwnerMessage(
+      valid.session,
+      "guest",
+      { v: 1, kind: "JOIN", seat: 2 },
+      guestRoster,
+    );
     expect(again.reply).toBeUndefined();
     expect(again.session.revision).toBe(1);
   });
 
   test("JOIN is ignored during play", () => {
     const playing = startedSession();
-    const joined = reduceOwnerMessage(playing, "ghost", { v: 1, kind: "JOIN", seat: 2 }, guestRoster);
+    const joined = reduceOwnerMessage(
+      playing,
+      "ghost",
+      { v: 1, kind: "JOIN", seat: 2 },
+      guestRoster,
+    );
 
     expect(joined.reply).toBeUndefined();
-    expect(joined.session.players[1]).toEqual({ id: "guest", seat: 2, ready: true });
+    expect(joined.session.players[1]).toEqual({
+      id: "guest",
+      seat: 2,
+      ready: true,
+    });
     expect(joined.session.revision).toBe(playing.revision);
   });
 
   test("READY is ignored for non-seated players and during play, and sets seated players", () => {
     const base = createOwnerSession("host");
-    const nonSeat = reduceOwnerMessage(base, "spectator", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster);
+    const nonSeat = reduceOwnerMessage(
+      base,
+      "spectator",
+      { v: 1, kind: "READY", epoch: 0, ready: true },
+      guestRoster,
+    );
     expect(nonSeat.reply).toBeUndefined();
     expect(nonSeat.session.players[0]?.ready).toBe(false);
 
-    const hostReady = reduceOwnerMessage(base, "host", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster);
+    const hostReady = reduceOwnerMessage(
+      base,
+      "host",
+      { v: 1, kind: "READY", epoch: 0, ready: true },
+      guestRoster,
+    );
     expect(hostReady.reply?.kind).toBe("LOBBY");
-    expect(hostReady.session.players[0]).toEqual({ id: "host", seat: 1, ready: true });
+    expect(hostReady.session.players[0]).toEqual({
+      id: "host",
+      seat: 1,
+      ready: true,
+    });
     expect(hostReady.session.revision).toBe(1);
 
     const playing = startedSession();
-    const duringPlay = reduceOwnerMessage(playing, "guest", { v: 1, kind: "READY", epoch: 1, ready: false }, guestRoster);
+    const duringPlay = reduceOwnerMessage(
+      playing,
+      "guest",
+      { v: 1, kind: "READY", epoch: 1, ready: false },
+      guestRoster,
+    );
     expect(duringPlay.reply).toBeUndefined();
     expect(duringPlay.session.players[1]?.ready).toBe(true);
     expect(duringPlay.session.revision).toBe(playing.revision);
@@ -290,22 +372,51 @@ describe("owner session", () => {
 
   test("READY toggles a seated player and replies LOBBY", () => {
     let current = createOwnerSession("host");
-    current = reduceOwnerMessage(current, "host", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster).session;
-    current = reduceOwnerMessage(current, "guest", { v: 1, kind: "JOIN", seat: 2 }, guestRoster).session;
+    current = reduceOwnerMessage(
+      current,
+      "host",
+      { v: 1, kind: "READY", epoch: 0, ready: true },
+      guestRoster,
+    ).session;
+    current = reduceOwnerMessage(
+      current,
+      "guest",
+      { v: 1, kind: "JOIN", seat: 2 },
+      guestRoster,
+    ).session;
 
-    const ready = reduceOwnerMessage(current, "guest", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster);
+    const ready = reduceOwnerMessage(
+      current,
+      "guest",
+      { v: 1, kind: "READY", epoch: 0, ready: true },
+      guestRoster,
+    );
     expect(ready.reply?.kind).toBe("LOBBY");
-    expect(ready.session.players[1]).toEqual({ id: "guest", seat: 2, ready: true });
+    expect(ready.session.players[1]).toEqual({
+      id: "guest",
+      seat: 2,
+      ready: true,
+    });
     expect(ready.session.revision).toBe(3);
 
-    const unready = reduceOwnerMessage(ready.session, "guest", { v: 1, kind: "READY", epoch: 0, ready: false }, guestRoster);
+    const unready = reduceOwnerMessage(
+      ready.session,
+      "guest",
+      { v: 1, kind: "READY", epoch: 0, ready: false },
+      guestRoster,
+    );
     expect(unready.session.players[1]?.ready).toBe(false);
     expect(unready.session.revision).toBe(4);
   });
 
   test("FIRE validates seat, epoch, phase, projectile, and angle", () => {
     const session = startedSession();
-    const valid = reduceOwnerMessage(session, "guest", { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: 0.5 }, guestRoster);
+    const valid = reduceOwnerMessage(
+      session,
+      "guest",
+      { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: 0.5 },
+      guestRoster,
+    );
 
     expect(valid.reply?.kind).toBe("STATE");
     if (valid.reply?.kind !== "STATE") throw new Error("expected state reply");
@@ -317,22 +428,52 @@ describe("owner session", () => {
     expect(valid.reply.world.shooters[1].projectile).not.toBeNull();
     expect(valid.session.world?.shooters[1].angle).toBe(0.5);
 
-    const secondShot = reduceOwnerMessage(valid.session, "guest", { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: 0.5 }, guestRoster);
+    const secondShot = reduceOwnerMessage(
+      valid.session,
+      "guest",
+      { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: 0.5 },
+      guestRoster,
+    );
     expect(secondShot.reply).toBeUndefined();
 
-    const wrongSeat = reduceOwnerMessage(session, "guest", { v: 1, kind: "FIRE", epoch: 1, shooter: 0, angle: 0.5 }, guestRoster);
+    const wrongSeat = reduceOwnerMessage(
+      session,
+      "guest",
+      { v: 1, kind: "FIRE", epoch: 1, shooter: 0, angle: 0.5 },
+      guestRoster,
+    );
     expect(wrongSeat.reply).toBeUndefined();
 
-    const wrongEpoch = reduceOwnerMessage(session, "guest", { v: 1, kind: "FIRE", epoch: 2, shooter: 1, angle: 0.5 }, guestRoster);
+    const wrongEpoch = reduceOwnerMessage(
+      session,
+      "guest",
+      { v: 1, kind: "FIRE", epoch: 2, shooter: 1, angle: 0.5 },
+      guestRoster,
+    );
     expect(wrongEpoch.reply).toBeUndefined();
 
-    const badAngle = reduceOwnerMessage(session, "guest", { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: MAX_ANGLE + 0.1 }, guestRoster);
+    const badAngle = reduceOwnerMessage(
+      session,
+      "guest",
+      { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: MAX_ANGLE + 0.1 },
+      guestRoster,
+    );
     expect(badAngle.reply).toBeUndefined();
 
-    const nanAngle = reduceOwnerMessage(session, "guest", { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: Number.NaN }, guestRoster);
+    const nanAngle = reduceOwnerMessage(
+      session,
+      "guest",
+      { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: Number.NaN },
+      guestRoster,
+    );
     expect(nanAngle.reply).toBeUndefined();
 
-    const spectator = reduceOwnerMessage(session, "spectator", { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: 0.5 }, guestRoster);
+    const spectator = reduceOwnerMessage(
+      session,
+      "spectator",
+      { v: 1, kind: "FIRE", epoch: 1, shooter: 1, angle: 0.5 },
+      guestRoster,
+    );
     expect(spectator.reply).toBeUndefined();
   });
 
@@ -343,13 +484,28 @@ describe("owner session", () => {
     expect(current.revision).toBe(0);
     expect(canStart(current)).toBe(false);
 
-    current = reduceOwnerMessage(current, "host", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster).session;
+    current = reduceOwnerMessage(
+      current,
+      "host",
+      { v: 1, kind: "READY", epoch: 0, ready: true },
+      guestRoster,
+    ).session;
     expect(canStart(current)).toBe(false);
 
-    current = reduceOwnerMessage(current, "guest", { v: 1, kind: "JOIN", seat: 2 }, guestRoster).session;
+    current = reduceOwnerMessage(
+      current,
+      "guest",
+      { v: 1, kind: "JOIN", seat: 2 },
+      guestRoster,
+    ).session;
     expect(canStart(current)).toBe(false);
 
-    current = reduceOwnerMessage(current, "guest", { v: 1, kind: "READY", epoch: 0, ready: true }, guestRoster).session;
+    current = reduceOwnerMessage(
+      current,
+      "guest",
+      { v: 1, kind: "READY", epoch: 0, ready: true },
+      guestRoster,
+    ).session;
     expect(canStart(current)).toBe(true);
 
     const started = startRound(current, startWorld);
@@ -410,7 +566,11 @@ describe("owner session", () => {
 
   test("finishRound records the result and rematch starts a new epoch with the same players", () => {
     const current = startedSession();
-    const result: MultiplayerResult = { scores: [120, 80], winner: 0, reason: "wall" };
+    const result: MultiplayerResult = {
+      scores: [120, 80],
+      winner: 0,
+      reason: "wall",
+    };
 
     const over = finishRound(current, result);
     expect(over.phase).toBe("over");

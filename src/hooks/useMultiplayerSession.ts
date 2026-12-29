@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useSessionStore, type RosterEntry, type Role } from "../store/sessionStore";
+import {
+  useSessionStore,
+  type RosterEntry,
+  type Role,
+} from "../store/sessionStore";
 import { useFree4TalkStore } from "../store/free4talkStore";
 import {
   applyClientState,
@@ -20,7 +24,11 @@ import {
   finishRound as finishRoundSession,
   type SessionState,
 } from "../utils/multiplayer";
-import { startWorld, type BubbleShooterWorld, type MultiplayerResult } from "../utils/bubbleShooter";
+import {
+  startWorld,
+  type BubbleShooterWorld,
+  type MultiplayerResult,
+} from "../utils/bubbleShooter";
 
 type Free4TalkClient = ReturnType<typeof window.Free4Talk>;
 type Me = { id: string; role: Role };
@@ -43,7 +51,8 @@ export interface MultiplayerActions {
   start: () => void;
   rematch: () => void;
   endRound: () => void;
-  resetSeats: () => void;  finishRound: (result: MultiplayerResult) => void;
+  resetSeats: () => void;
+  finishRound: (result: MultiplayerResult) => void;
 }
 
 export interface MultiplayerSession {
@@ -95,18 +104,24 @@ export function useMultiplayerSession(): MultiplayerSession {
     client.sendTcpMessage(to, state);
   }, []);
 
-  const broadcast = useCallback((state: SessionState) => {
-    const ids = remoteIds();
-    if (ids.length === 0) return;
-    const client = sharedClient;
-    if (!client) return;
-    client.sendTcpMessage(ids, state);
-  }, [remoteIds]);
+  const broadcast = useCallback(
+    (state: SessionState) => {
+      const ids = remoteIds();
+      if (ids.length === 0) return;
+      const client = sharedClient;
+      if (!client) return;
+      client.sendTcpMessage(ids, state);
+    },
+    [remoteIds],
+  );
 
   const applyRemoteState = useCallback((state: SessionState) => {
     const current =
       clientSessionRef.current ??
-      ({ state: null, lastRevisions: new Map<number, number>() } satisfies ClientSession);
+      ({
+        state: null,
+        lastRevisions: new Map<number, number>(),
+      } satisfies ClientSession);
     const applied = applyClientState(current, state);
     clientSessionRef.current = applied.session;
 
@@ -120,10 +135,13 @@ export function useMultiplayerSession(): MultiplayerSession {
     useSessionStore.getState().setSession(next);
     useSessionStore.getState().setMySeat(seat);
     useSessionStore.getState().setIsOwner(false);
-    useSessionStore.getState().setIsSpectator(
-      me?.role === "GUEST" && seat === null && next !== null,
-    );
-    if (applied.changed && useSessionStore.getState().handshake === "connecting") {
+    useSessionStore
+      .getState()
+      .setIsSpectator(me?.role === "GUEST" && seat === null && next !== null);
+    if (
+      applied.changed &&
+      useSessionStore.getState().handshake === "connecting"
+    ) {
       useSessionStore.getState().setHandshake("ready");
     }
   }, []);
@@ -162,9 +180,9 @@ export function useMultiplayerSession(): MultiplayerSession {
     if (initializedRef.current) return;
     if (window.parent === window) {
       useSessionStore.getState().setHandshake("error");
-      useSessionStore.getState().setError(
-        "This app must run inside Free4Talk.",
-      );
+      useSessionStore
+        .getState()
+        .setError("This app must run inside Free4Talk.");
       return;
     }
     const me = meRef.current;
@@ -183,7 +201,9 @@ export function useMultiplayerSession(): MultiplayerSession {
     const owner = ownerId();
     if (!owner) {
       useSessionStore.getState().setHandshake("host-lost");
-      useSessionStore.getState().setError("The room host is no longer available.");
+      useSessionStore
+        .getState()
+        .setError("The room host is no longer available.");
       return;
     }
 
@@ -198,67 +218,74 @@ export function useMultiplayerSession(): MultiplayerSession {
     sharedClient?.sendTcpMessage(owner, hello);
   }, [broadcast, ownerId, setOwnerSession]);
 
-  const onMe = useCallback((event: Event) => {
-    const { data: me } = (event as Free4TalkEvent<{ id: string; role: Role }>)
-      .detail;
-    const parsed: Me = { id: me.id, role: me.role };
-    meRef.current = parsed;
-    useSessionStore.getState().setMe(parsed);
-    if (parentReadyRef.current) initialize();
-  }, [initialize]);
+  const onMe = useCallback(
+    (event: Event) => {
+      const { data: me } = (event as Free4TalkEvent<{ id: string; role: Role }>)
+        .detail;
+      const parsed: Me = { id: me.id, role: me.role };
+      meRef.current = parsed;
+      useSessionStore.getState().setMe(parsed);
+      if (parentReadyRef.current) initialize();
+    },
+    [initialize],
+  );
 
-  const onParticipantList = useCallback((event: Event) => {
-    const list = (event as Free4TalkEvent<{ id: string; role: Role }[]>)
-      .detail.data;
-    const remote = list
-      .filter((participant) => participant.id !== meRef.current?.id)
-      .map((participant) => ({ id: participant.id, role: participant.role }));
-    rosterRef.current = remote;
-    useSessionStore.getState().setRemoteRoster(remote);
+  const onParticipantList = useCallback(
+    (event: Event) => {
+      const list = (event as Free4TalkEvent<{ id: string; role: Role }[]>)
+        .detail.data;
+      const remote = list
+        .filter((participant) => participant.id !== meRef.current?.id)
+        .map((participant) => ({ id: participant.id, role: participant.role }));
+      rosterRef.current = remote;
+      useSessionStore.getState().setRemoteRoster(remote);
 
-    if (isOwner()) {
-      const owner = ownerSessionRef.current;
-      if (owner) {
-        const present = new Set(remote.map((participant) => participant.id));
-        const departed = [owner.players[0], owner.players[1]].find(
-          (player) => player !== null && !present.has(player.id),
-        );
-        if (departed) {
-          const next = pause(owner, "player-left");
-          setOwnerSession(next);
-          broadcast(serializeOwnerState(next));
-          return;
+      if (isOwner()) {
+        const owner = ownerSessionRef.current;
+        if (owner) {
+          const present = new Set(remote.map((participant) => participant.id));
+          const departed = [owner.players[0], owner.players[1]].find(
+            (player) => player !== null && !present.has(player.id),
+          );
+          if (departed) {
+            const next = pause(owner, "player-left");
+            setOwnerSession(next);
+            broadcast(serializeOwnerState(next));
+            return;
+          }
+          broadcast(serializeOwnerState(owner));
         }
-        broadcast(serializeOwnerState(owner));
+        return;
       }
-      return;
-    }
 
-    const owner = ownerId();
-    if (!owner) {
-      if (useSessionStore.getState().session !== null) {
-        useSessionStore.getState().setHandshake("host-lost");
-        useSessionStore.getState().setError(
-          "The room host is no longer available.",
-        );
+      const owner = ownerId();
+      if (!owner) {
+        if (useSessionStore.getState().session !== null) {
+          useSessionStore.getState().setHandshake("host-lost");
+          useSessionStore
+            .getState()
+            .setError("The room host is no longer available.");
+        }
+        return;
       }
-      return;
-    }
 
-    if (!meRef.current || !parentReadyRef.current) return;
+      if (!meRef.current || !parentReadyRef.current) return;
 
-    const session = useSessionStore.getState().session;
-    const handshake = useSessionStore.getState().handshake;
-    if (session === null || handshake === "host-lost") {
-      useSessionStore.getState().setHandshake("connecting");
-      const hello: ClientMessage = { v: 1, kind: "HELLO" };
-      sharedClient?.sendTcpMessage(owner, hello);
-    }
-  }, [broadcast, isOwner, ownerId, setOwnerSession]);
+      const session = useSessionStore.getState().session;
+      const handshake = useSessionStore.getState().handshake;
+      if (session === null || handshake === "host-lost") {
+        useSessionStore.getState().setHandshake("connecting");
+        const hello: ClientMessage = { v: 1, kind: "HELLO" };
+        sharedClient?.sendTcpMessage(owner, hello);
+      }
+    },
+    [broadcast, isOwner, ownerId, setOwnerSession],
+  );
 
   const onDisplayMode = useCallback(
     (event: Event) => {
-      const mode = (event as Free4TalkEvent<"NORMAL" | "MINIMIZED">).detail.data;
+      const mode = (event as Free4TalkEvent<"NORMAL" | "MINIMIZED">).detail
+        .data;
       useFree4TalkStore.getState().setDisplayMode(mode);
 
       if (!isOwner()) return;
@@ -338,7 +365,8 @@ export function useMultiplayerSession(): MultiplayerSession {
     if (isOwner()) return;
     const me = meRef.current;
     const session = useSessionStore.getState().session;
-    if (!me || me.role !== "GUEST" || !session || session.kind !== "LOBBY") return;
+    if (!me || me.role !== "GUEST" || !session || session.kind !== "LOBBY")
+      return;
     if (mySeatFromState(session, me.id) !== null) return;
     const owner = ownerId();
     if (!owner) return;
@@ -377,14 +405,17 @@ export function useMultiplayerSession(): MultiplayerSession {
     [broadcast, isOwner, ownerId, setOwnerSession],
   );
 
-  const aim = useCallback((angle: number) => {
-    aimRef.current = angle;
-    const owner = ownerSessionRef.current;
-    if (owner?.world && isOwner()) {
-      owner.world.shooters[0].angle = angle;
-      worldRef.current = owner.world;
-    }
-  }, [isOwner]);
+  const aim = useCallback(
+    (angle: number) => {
+      aimRef.current = angle;
+      const owner = ownerSessionRef.current;
+      if (owner?.world && isOwner()) {
+        owner.world.shooters[0].angle = angle;
+        worldRef.current = owner.world;
+      }
+    },
+    [isOwner],
+  );
 
   const fire = useCallback(() => {
     if (isOwner()) {
@@ -414,7 +445,8 @@ export function useMultiplayerSession(): MultiplayerSession {
 
     const me = meRef.current;
     const session = useSessionStore.getState().session;
-    if (!me || me.role !== "GUEST" || !session || session.kind !== "STATE") return;
+    if (!me || me.role !== "GUEST" || !session || session.kind !== "STATE")
+      return;
     const seat = mySeatFromState(session, me.id);
     if (seat === null) return;
     const owner = ownerId();
@@ -510,18 +542,16 @@ export function useMultiplayerSession(): MultiplayerSession {
   useEffect(() => {
     if (window.parent === window) {
       useSessionStore.getState().setHandshake("error");
-      useSessionStore.getState().setError(
-        "This app must run inside Free4Talk.",
-      );
+      useSessionStore
+        .getState()
+        .setError("This app must run inside Free4Talk.");
       return;
     }
 
     const client = getFree4TalkClient();
     if (!client) {
       useSessionStore.getState().setHandshake("error");
-      useSessionStore.getState().setError(
-        "Free4Talk client unavailable.",
-      );
+      useSessionStore.getState().setError("Free4Talk client unavailable.");
       return;
     }
 
@@ -558,9 +588,19 @@ export function useMultiplayerSession(): MultiplayerSession {
     handleVisibility,
   ]);
 
-return {
+  return {
     worldRef,
     onFrame,
-    actions: { join, setReady, aim, fire, start, rematch, endRound, resetSeats, finishRound },
+    actions: {
+      join,
+      setReady,
+      aim,
+      fire,
+      start,
+      rematch,
+      endRound,
+      resetSeats,
+      finishRound,
+    },
   };
 }
