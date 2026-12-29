@@ -1,27 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { MutableRefObject } from "react";
 import {
   BUBBLE_R,
   DEATH_Y,
   H,
+  MAX_ANGLE,
   SHOOTER_Y,
   W,
-  aimAt,
   bubbleColor,
   cellX,
-  createWorld,
-  fire,
-  nudgeAngle,
-  rowLength,
   cellY,
-  startWorld,
+  rowLength,
   step,
   type BubbleColorId,
   type BubbleShooterEvent,
   type BubbleShooterWorld,
-  type GameResult,
-  type GamePhase,
+  type MultiplayerResult,
 } from "../utils/bubbleShooter";
+import { aimAngleFromPoint } from "../utils/aim";
 import { useGameStore } from "../store/gameStore";
+import { useSessionStore } from "../store/sessionStore";
+import Overlays from "./Overlays";
+
+type GameActions = {
+  aim: (angle: number) => void;
+  fire: () => void;
+  rematch: () => void;
+  endRound: () => void;
+  resetSeats: () => void;
+  finishRound: (result: MultiplayerResult) => void;
+};
+
+interface BubbleShooterProps {
+  worldRef: MutableRefObject<BubbleShooterWorld | null>;
+  onFrame: (world: BubbleShooterWorld) => void;
+  actions: GameActions;
+}
 
 function roundedRect(
   ctx: CanvasRenderingContext2D,
@@ -37,7 +51,7 @@ function roundedRect(
   ctx.arcTo(x + width, y, x + width, y + height, cornerRadius);
   ctx.arcTo(x + width, y + height, x, y + height, cornerRadius);
   ctx.arcTo(x, y + height, x, y, cornerRadius);
-  ctx.arcTo(x, y, x + width, y, cornerRadius);
+  ctx.arcTo(x, y, x, y, cornerRadius);
   ctx.closePath();
 }
 
@@ -71,9 +85,12 @@ function drawBubble(
   ctx.restore();
 }
 
-function drawBubbleShooter(
+function drawWorld(
   ctx: CanvasRenderingContext2D,
   world: BubbleShooterWorld,
+  localSeat: number,
+  localAngle: number,
+  isSpectator: boolean,
 ): void {
   ctx.save();
 
@@ -103,13 +120,7 @@ function drawBubbleShooter(
     for (let col = 0; col < rowLength(row, world.parity); col++) {
       const color = world.grid[row][col];
       if (color === 0) continue;
-      drawBubble(
-        ctx,
-        cellX(row, col, world.parity),
-        cellY(row),
-        BUBBLE_R - 1,
-        color,
-      );
+      drawBubble(ctx, cellX(row, col, world.parity), cellY(row), BUBBLE_R - 1, color);
     }
   }
 
@@ -124,91 +135,107 @@ function drawBubbleShooter(
     );
   }
 
-  if (world.phase === "playing" && !world.projectile) {
+  for (const shooter of [0, 1] as const) {
+    const state = world.shooters[shooter];
+    const isLocal = !isSpectator && shooter === localSeat;
+
+    if (world.phase === "playing" && isLocal && !state.projectile) {
+      ctx.save();
+      ctx.strokeStyle = isLocal ? "rgba(140,255,190,.75)" : "rgba(255,255,255,.45)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 10]);
+      ctx.beginPath();
+      ctx.moveTo(
+        state.shooterX + Math.sin(localAngle) * 26,
+        SHOOTER_Y - Math.cos(localAngle) * 26,
+      );
+      ctx.lineTo(
+        state.shooterX + Math.sin(localAngle) * 210,
+        SHOOTER_Y - Math.cos(localAngle) * 210,
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.save();
-    ctx.strokeStyle = "rgba(255,255,255,.5)";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 10]);
-    ctx.beginPath();
-    ctx.moveTo(
-      world.shooterX + Math.sin(world.angle) * 26,
-      SHOOTER_Y - Math.cos(world.angle) * 26,
-    );
-    ctx.lineTo(
-      world.shooterX + Math.sin(world.angle) * 210,
-      SHOOTER_Y - Math.cos(world.angle) * 210,
-    );
-    ctx.stroke();
+    ctx.translate(state.shooterX, SHOOTER_Y);
+    ctx.rotate(isLocal ? localAngle : state.angle);
+    ctx.fillStyle = isLocal ? "#2b6b52" : "#1b3550";
+    roundedRect(ctx, -11, -34, 22, 40, 8);
+    ctx.fill();
     ctx.restore();
-  }
 
-  ctx.save();
-  ctx.translate(world.shooterX, SHOOTER_Y);
-  ctx.rotate(world.angle);
-  ctx.fillStyle = "#1b3550";
-  roundedRect(ctx, -11, -34, 22, 40, 8);
-  ctx.fill();
-  ctx.restore();
+    ctx.beginPath();
+    ctx.arc(state.shooterX, SHOOTER_Y, 21, 0, Math.PI * 2);
+    ctx.fillStyle = isLocal ? "#1d4a3a" : "#16304a";
+    ctx.fill();
 
-  ctx.beginPath();
-  ctx.arc(world.shooterX, SHOOTER_Y, 21, 0, Math.PI * 2);
-  ctx.fillStyle = "#16304a";
-  ctx.fill();
+    if (isLocal) {
+      ctx.beginPath();
+      ctx.arc(state.shooterX, SHOOTER_Y, 27, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(125,255,176,.85)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
 
-  drawBubble(
-    ctx,
-    world.shooterX,
-    SHOOTER_Y,
-    BUBBLE_R - 3,
-    world.current,
-    world.projectile ? 0.35 : 1,
-  );
-
-  ctx.fillStyle = "rgba(255,255,255,.55)";
-  ctx.font = "700 11px -apple-system, system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("NEXT", W - 48, H - 78);
-  drawBubble(ctx, W - 48, H - 46, 15, world.next);
-
-  if (world.projectile) {
     drawBubble(
       ctx,
-      world.projectile.x,
-      world.projectile.y,
-      BUBBLE_R - 1,
-      world.projectile.color,
+      state.shooterX,
+      SHOOTER_Y,
+      BUBBLE_R - 3,
+      state.current,
+      state.projectile ? 0.35 : 1,
     );
+    drawBubble(
+      ctx,
+      state.shooterX + (shooter === 0 ? -52 : 52),
+      SHOOTER_Y,
+      15,
+      state.next,
+    );
+
+    if (state.projectile) {
+      drawBubble(
+        ctx,
+        state.projectile.x,
+        state.projectile.y,
+        BUBBLE_R - 1,
+        state.projectile.color,
+      );
+    }
   }
 
   ctx.restore();
 }
 
-export default function BubbleShooter() {
+export default function BubbleShooter({
+  worldRef,
+  onFrame,
+  actions,
+}: BubbleShooterProps) {
   const best = useGameStore((state) => state.best);
   const muted = useGameStore((state) => state.muted);
-  const setBest = useGameStore((state) => state.setBest);
   const toggleMuted = useGameStore((state) => state.toggleMuted);
+  const session = useSessionStore((state) => state.session);
+  const mySeat = useSessionStore((state) => state.mySeat);
+  const isOwner = useSessionStore((state) => state.isOwner);
+  const isSpectator = useSessionStore((state) => state.isSpectator);
+  const handshake = useSessionStore((state) => state.handshake);
+  const error = useSessionStore((state) => state.error);
+
+  const liveSession = session && "phase" in session ? session : null;
+  const localSeat = mySeat !== null ? mySeat - 1 : -1;
+  const canPlay =
+    !isSpectator && localSeat >= 0 && liveSession?.phase === "playing";
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const worldRef = useRef<BubbleShooterWorld | null>(null);
-  if (worldRef.current === null) {
-    worldRef.current = createWorld(best);
-  }
-
-  const bestRef = useRef(best);
-  const mutedRef = useRef(muted);
+  const aimRef = useRef(0);
+  const [hud, setHud] = useState({ scores: [0, 0], epoch: 0 });
+  const [newBest, setNewBest] = useState(false);
   const audioRef = useRef<AudioContext | null>(null);
-  const keysRef = useRef({ left: false, right: false });
-
-  const [score, setScore] = useState(0);
-  const [phase, setPhase] = useState<GamePhase>("ready");
-  const [final, setFinal] = useState<GameResult | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    bestRef.current = best;
-  }, [best]);
+  const mutedRef = useRef(muted);
+  const lastEpochRef = useRef(-1);
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -280,58 +307,6 @@ export default function BubbleShooter() {
     [beep],
   );
 
-  const sync = useCallback((world: BubbleShooterWorld) => {
-    setScore((previous) => (previous === world.score ? previous : world.score));
-  }, []);
-
-  const startGame = useCallback(() => {
-    const world = startWorld(bestRef.current);
-    worldRef.current = world;
-    setFinal(null);
-    setCopied(false);
-    setScore(0);
-    setPhase("playing");
-  }, []);
-
-  const shareScore = useCallback(async () => {
-    const world = worldRef.current;
-    if (!world) return;
-
-    const text = `Bubble Shooter — ${world.score} points\n${window.location.href}`;
-
-    const done = () => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    };
-
-    const fallback = () => {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      try {
-        document.execCommand("copy");
-        done();
-      } catch {
-        // Clipboard unavailable; leave the score on screen.
-      }
-      document.body.removeChild(area);
-    };
-
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        done();
-      } else {
-        fallback();
-      }
-    } catch {
-      fallback();
-    }
-  }, []);
-
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -356,25 +331,46 @@ export default function BubbleShooter() {
       last = time;
 
       const world = worldRef.current;
-      if (!world) return;
-
-      if (world.phase === "playing") {
-        const direction =
-          (keysRef.current.right ? 1 : 0) - (keysRef.current.left ? 1 : 0);
-        if (direction !== 0) nudgeAngle(world, direction * 0.045 * dt);
+      if (!world) {
+        ctx.clearRect(0, 0, W, H);
+        return;
       }
 
-      const { events, result } = step(world, dt);
-      for (const event of events) playEvent(event);
-
-      if (result) {
-        setFinal(result);
-        setBest(result.best);
-        setPhase("over");
+      if (isOwner && liveSession?.phase === "playing") {
+        const { events, result } = step(world, dt);
+        for (const event of events) playEvent(event);
+        if (result) actions.finishRound(result);
+        onFrame(world);
       }
 
-      sync(world);
-      drawBubbleShooter(ctx, world);
+      const localAngle =
+        isOwner && localSeat >= 0 ? world.shooters[localSeat].angle : aimRef.current;
+      drawWorld(ctx, world, localSeat, localAngle, isSpectator);
+
+      const scores: [number, number] = [
+        world.shooters[0].score,
+        world.shooters[1].score,
+      ];
+      const epoch = liveSession?.epoch ?? 0;
+      setHud((previous) =>
+        previous.scores[0] === scores[0] &&
+        previous.scores[1] === scores[1] &&
+        previous.epoch === epoch
+          ? previous
+          : { scores, epoch },
+      );
+
+      if (epoch !== lastEpochRef.current) {
+        lastEpochRef.current = epoch;
+        setNewBest(false);
+      }
+      if (liveSession?.phase === "over" && liveSession.result) {
+        const score = localSeat >= 0 ? liveSession.result.scores[localSeat] : 0;
+        if (score > useGameStore.getState().best) {
+          useGameStore.getState().setBest(score);
+          setNewBest(true);
+        }
+      }
     };
 
     raf = requestAnimationFrame(loop);
@@ -389,7 +385,18 @@ export default function BubbleShooter() {
       window.removeEventListener("resize", fit);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [playEvent, setBest, sync]);
+  }, [
+    worldRef,
+    onFrame,
+    actions,
+    isOwner,
+    liveSession?.phase,
+    liveSession?.epoch,
+    liveSession?.result,
+    localSeat,
+    isSpectator,
+    playEvent,
+  ]);
 
   const pointerPosition = (
     event: React.PointerEvent<HTMLDivElement>,
@@ -406,57 +413,38 @@ export default function BubbleShooter() {
     };
   };
 
-  const aimAtPoint = (
-    world: BubbleShooterWorld,
-    x: number,
-    y: number,
-  ): void => {
-    aimAt(world, x, Math.min(y, SHOOTER_Y - 6));
+  const aimAtPoint = (x: number, y: number): void => {
+    const world = worldRef.current;
+    if (!world || localSeat < 0) return;
+    const angle = aimAngleFromPoint(world.shooters[localSeat].shooterX, x, y);
+    aimRef.current = angle;
+    actions.aim(angle);
   };
 
   const handlePointerMove = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
-    const world = worldRef.current;
-    if (!world || world.phase !== "playing") return;
-
+    if (!canPlay) return;
     const point = pointerPosition(event);
-    if (!point) return;
-    aimAtPoint(world, point.x, point.y);
+    if (point) aimAtPoint(point.x, point.y);
   };
 
   const handlePointerDown = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
     if ((event.target as HTMLElement).closest("button")) return;
-
-    const world = worldRef.current;
-    if (!world) return;
-
-    if (world.phase === "ready" || world.phase === "over") {
-      startGame();
-      return;
-    }
-    if (world.phase !== "playing") return;
-
+    if (!canPlay) return;
     const point = pointerPosition(event);
-    if (point) aimAtPoint(world, point.x, point.y);
-
-    if (event.pointerType !== "touch") {
-      for (const gameEvent of fire(world)) playEvent(gameEvent);
-    }
+    if (point) aimAtPoint(point.x, point.y);
+    if (event.pointerType !== "touch") actions.fire();
   };
 
   const handlePointerUp = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
     if ((event.target as HTMLElement).closest("button")) return;
-
-    const world = worldRef.current;
-    if (!world || world.phase !== "playing") return;
-    if (event.pointerType !== "touch") return;
-
-    for (const gameEvent of fire(world)) playEvent(gameEvent);
+    if (!canPlay || event.pointerType !== "touch") return;
+    actions.fire();
   };
 
   useEffect(() => {
@@ -464,45 +452,37 @@ export default function BubbleShooter() {
       const key = event.key.toLowerCase();
 
       if (key === " " || key === "enter") {
+        if (!canPlay) return;
         event.preventDefault();
-        const world = worldRef.current;
-        if (!world) return;
-
-        if (world.phase === "ready" || world.phase === "over") {
-          startGame();
-        } else if (world.phase === "playing") {
-          for (const gameEvent of fire(world)) playEvent(gameEvent);
-        }
+        actions.fire();
         return;
       }
 
-      const world = worldRef.current;
-      if (!world || world.phase !== "playing") return;
-
       if (key === "arrowleft" || key === "a") {
         event.preventDefault();
-        keysRef.current.left = true;
+        const next = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, aimRef.current - 0.045));
+        aimRef.current = next;
+        actions.aim(next);
+        return;
       }
+
       if (key === "arrowright" || key === "d") {
         event.preventDefault();
-        keysRef.current.right = true;
+        const next = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, aimRef.current + 0.045));
+        aimRef.current = next;
+        actions.aim(next);
       }
-    };
-
-    const onKeyUp = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
-      if (key === "arrowleft" || key === "a") keysRef.current.left = false;
-      if (key === "arrowright" || key === "d") keysRef.current.right = false;
     };
 
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canPlay, actions]);
 
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-    };
-  }, [startGame, playEvent]);
+  const showOverlays =
+    handshake === "host-lost" ||
+    handshake === "connecting" ||
+    liveSession?.phase === "paused" ||
+    liveSession?.phase === "over";
 
   return (
     <div
@@ -515,96 +495,60 @@ export default function BubbleShooter() {
     >
       <canvas ref={canvasRef} width={W} height={H} />
 
-      <div className="hud">
-        <div className="hud-item">
-          <small>SCORE</small>
-          <span>{score}</span>
+      <div className="hud hud-scores">
+        <div
+          className={"hud-player" + (localSeat === 0 ? " is-local" : "")}
+        >
+          <small>
+            {isSpectator ? "P1" : mySeat === 1 ? "YOU · P1" : "P1"}
+          </small>
+          <span>{hud.scores[0]}</span>
         </div>
-        <div className="hud-item">
+        <div
+          className={"hud-player" + (localSeat === 1 ? " is-local" : "")}
+        >
+          <small>
+            {isSpectator ? "P2" : mySeat === 2 ? "YOU · P2" : "P2"}
+          </small>
+          <span>{hud.scores[1]}</span>
+        </div>
+        <div className="hud-round">
+          <small>ROUND</small>
+          <span>{liveSession?.epoch ?? 0}</span>
+        </div>
+        <div className="hud-best">
           <small>BEST</small>
           <span>{best}</span>
         </div>
       </div>
 
-      <button
-        id="mute-btn"
-        type="button"
-        title="Toggle sound"
-        aria-label={muted ? "Unmute sound" : "Mute sound"}
-        onClick={(event) => {
-          event.currentTarget.blur();
-          toggleMuted();
-        }}
-      >
-        {muted ? "🔇" : "🔊"}
-      </button>
-
-      {phase === "ready" && (
-        <div className="overlay">
-          <div className="icon-big">🫧</div>
-          <div className="title">
-            <span>BUBBLE SHOOTER</span>
-            <span className="sub">AIM · MATCH 3 · POP</span>
-          </div>
-          <div className="tip">
-            Match <b>3 or more</b> bubbles of the same colour to pop them.
-            <br />
-            Anything left hanging with nothing above it falls too.
-            <br />
-            Mouse: move to aim, click to fire. Touch: drag to aim, release to
-            fire. Keyboard: <b>← →</b> and <b>Space</b>.
-          </div>
-          <div className="best">
-            {best > 0 ? `Best: ${best}` : "First time!"}
-          </div>
-          <div className="btn-row">
-            <button
-              className="btn-primary"
-              type="button"
-              onClick={(event) => {
-                event.currentTarget.blur();
-                startGame();
-              }}
-            >
-              START
-            </button>
-          </div>
-        </div>
+      {isOwner && (
+        <button
+          id="mute-btn"
+          type="button"
+          title="Toggle sound"
+          aria-label={muted ? "Unmute sound" : "Mute sound"}
+          onClick={(event) => {
+            event.currentTarget.blur();
+            toggleMuted();
+          }}
+        >
+          {muted ? "🔇" : "🔊"}
+        </button>
       )}
 
-      {phase === "over" && final && (
-        <div className="overlay">
-          <div className="medal">{final.medal}</div>
-          <div className="title" style={{ fontSize: 30 }}>
-            GAME OVER
-          </div>
-          <div className="over-reason">The bubbles reached the bottom.</div>
-          <div className="score-final">{final.score}</div>
-          {final.isRecord && <div className="new-record">🏆 NEW RECORD!</div>}
-          <div className="best">Best: {final.best}</div>
-          <div className="btn-row">
-            <button
-              className="btn-primary"
-              type="button"
-              onClick={(event) => {
-                event.currentTarget.blur();
-                startGame();
-              }}
-            >
-              PLAY AGAIN
-            </button>
-            <button
-              className="btn-ghost"
-              type="button"
-              onClick={(event) => {
-                event.currentTarget.blur();
-                void shareScore();
-              }}
-            >
-              {copied ? "Copied!" : "SHARE SCORE"}
-            </button>
-          </div>
-        </div>
+      {showOverlays && (
+        <Overlays
+          session={session}
+          mySeat={mySeat}
+          isOwner={isOwner}
+          isSpectator={isSpectator}
+          best={best}
+          newBest={newBest}
+          actions={actions}
+          handshake={handshake}
+          error={error}
+        />
       )}
     </div>
   );

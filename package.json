@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "node --test tests/free4talkStore.test.mjs tests/responsive-layout.test.mjs && vitest run tests/bubbleShooter.test.ts",
+    "test": "node --test tests/free4talkStore.test.mjs tests/responsive-layout.test.mjs && vitest run tests/bubbleShooter.test.ts tests/multiplayer.test.ts",
+    "test:e2e": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -18,6 +19,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lobby smoke parent</title>
+    <style>
+      body {
+        margin: 0;
+        background: #0b1220;
+        color: #dbe9f5;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #log {
+        white-space: pre-wrap;
+        padding: 12px;
+        font: 12px/1.35 ui-monospace, monospace;
+      }
+      iframe {
+        width: 520px;
+        height: 760px;
+        border: 1px solid #244;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe id="app" src="http://localhost:3456/"></iframe>
+    <pre id="log"></pre>
+    <script>
+      const APP_ORIGIN = location.origin;
+      const logEl = document.getElementById("log");
+      const log = (...parts) => {
+        logEl.textContent += parts.map((p) => String(p)).join(" ") + "\n";
+      };
+      const app = document.getElementById("app");
+      let controlsSent = false;
+
+      const send = (message) =>
+        app.contentWindow.postMessage(message, APP_ORIGIN);
+
+      const sendControls = () => {
+        send({ cmd: "READY", from: "parent", data: {} });
+        send({
+          cmd: "ME",
+          from: "parent",
+          data: { id: "local-1", role: "OWNER" },
+        });
+        send({
+          cmd: "PARTICIPANT_LIST",
+          from: "parent",
+          data: [
+            { id: "p2", role: "GUEST" },
+            { id: "p3", role: "GUEST" },
+          ],
+        });
+        send({ cmd: "DISPLAY_MODE", from: "parent", data: "NORMAL" });
+      };
+
+      const guestReady = () => {
+        send({ cmd: "JOIN", from: "p2", data: { v: 1, kind: "JOIN", seat: 2 } });
+        send({
+          cmd: "READY",
+          from: "p2",
+          data: { v: 1, kind: "READY", epoch: 0, ready: true },
+        });
+        log("SIMULATED GUEST JOIN+READY p2");
+      };
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== APP_ORIGIN) return;
+        const data = event.data;
+        log("APP>", JSON.stringify(data));
+        if (data.cmd === "READY" && !controlsSent) {
+          controlsSent = true;
+          setTimeout(sendControls, 100);
+        }
+        if (data.cmd === "LOBBY") setTimeout(guestReady, 200);
+      });
+
+      setInterval(sendControls, 2000);
+
+      // Once the lobby is ready, start the round and fire a few shots.
+      setTimeout(() => {
+        const doc = app.contentDocument;
+        const start = doc?.querySelector(".lobby-actions .btn-primary");
+        if (start && !start.disabled) {
+          start.click();
+          log("CLICKED START");
+        } else {
+          log("START NOT ENABLED", start ? "disabled" : "missing");
+        }
+      }, 4000);
+
+      setTimeout(() => {
+        const doc = app.contentDocument;
+        const canvas = doc?.querySelector("canvas");
+        if (!canvas) {
+          log("NO CANVAS");
+          return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        for (const offset of [0.25, 0.5, 0.75]) {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              clientX: rect.left + rect.width * offset,
+              clientY: rect.top + rect.height * 0.8,
+              pointerType: "mouse",
+              bubbles: true,
+            }),
+          );
+        }
+        log("DISPATCHED FIRES");
+      }, 6000);
+
+      setTimeout(() => {
+        const doc = app.contentDocument;
+        if (!doc) {
+          log("NO APP DOCUMENT");
+          return;
+        }
+        log("APP TEXT:\n" + doc.body.innerText.slice(0, 1200));
+        const canvas = doc.querySelector("canvas");
+        if (canvas) {
+          const ctx = canvas.getContext("2d");
+          const data = ctx?.getImageData(0, 0, canvas.width, canvas.height).data;
+          let nonBlank = 0;
+          for (let index = 3; index < data.length; index += 400) {
+            if (data[index] > 0) nonBlank++;
+          }
+          log("CANVAS NON-BLANK SAMPLES:", nonBlank);
+        }
+        log("HUD:", doc.querySelector(".hud-scores")?.innerText ?? "NO HUD");
+      }, 9000);
+    </script>
+  </body>
+</html>
