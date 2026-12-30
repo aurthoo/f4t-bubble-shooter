@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import {
   BUBBLE_R,
@@ -19,7 +19,7 @@ import {
 } from "../utils/bubbleShooter";
 import { aimAngleFromPoint } from "../utils/aim";
 import { useGameStore } from "../store/gameStore";
-import { useSessionStore } from "../store/sessionStore";
+import { selectSessionUiVersion, useSessionStore } from "../store/sessionStore";
 import Overlays from "./Overlays";
 
 type GameActions = {
@@ -216,7 +216,11 @@ export default function BubbleShooter({
   const best = useGameStore((state) => state.best);
   const muted = useGameStore((state) => state.muted);
   const toggleMuted = useGameStore((state) => state.toggleMuted);
-  const session = useSessionStore((state) => state.session);
+  const sessionUiVersion = useSessionStore(selectSessionUiVersion);
+  const session = useMemo(
+    () => (sessionUiVersion ? useSessionStore.getState().session : null),
+    [sessionUiVersion],
+  );
   const mySeat = useSessionStore((state) => state.mySeat);
   const isOwner = useSessionStore((state) => state.isOwner);
   const isSpectator = useSessionStore((state) => state.isSpectator);

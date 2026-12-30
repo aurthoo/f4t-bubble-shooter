@@ -81,6 +81,27 @@ export interface LiveState {
 
 export type SessionState = LobbyState | LiveState;
 
+export function sessionUiSignature(session: SessionState | null): string {
+  if (!session) return "";
+  const players = session.players
+    .map((player) =>
+      player ? `${player.id}:${player.seat}:${player.ready ? "1" : "0"}` : "-",
+    )
+    .join("|");
+  if (session.kind === "LOBBY") return `lobby|${players}`;
+  const result = session.result
+    ? `result:${session.result.winner}:${session.result.scores[0]}:${session.result.scores[1]}:${session.result.reason}`
+    : "result:";
+  return [
+    "state",
+    session.epoch,
+    session.phase,
+    session.pausedReason ?? "",
+    result,
+    players,
+  ].join("|");
+}
+
 export interface HelloMessage {
   v: number;
   kind: "HELLO";

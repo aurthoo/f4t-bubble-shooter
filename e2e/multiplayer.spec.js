@@ -117,6 +117,94 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
   );
 });
 
+// The rAF effect calls fit() on every run, and fit() resizes the canvas
+// (clearing it). Counting width/height writes therefore catches render-loop
+// restarts that a snapshot-driven re-render would otherwise hide.
+async function instrumentCanvasResets(frame) {
+  await frame.locator("canvas").evaluate((canvas) => {
+    const widthDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      "width",
+    );
+    const heightDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      "height",
+    );
+    if (!widthDescriptor || !widthDescriptor.set) return;
+    if (!heightDescriptor || !heightDescriptor.set) return;
+
+    let resets = 0;
+
+    Object.defineProperty(canvas, "width", {
+      configurable: true,
+      get: () => widthDescriptor.get.call(canvas),
+      set: (value) => {
+        resets += 1;
+        widthDescriptor.set.call(canvas, value);
+      },
+    });
+    Object.defineProperty(canvas, "height", {
+      configurable: true,
+      get: () => heightDescriptor.get.call(canvas),
+      set: (value) => {
+        resets += 1;
+        heightDescriptor.set.call(canvas, value);
+      },
+    });
+
+    window.__canvasResets = () => resets;
+
+    let frames = 0;
+    const tick = () => {
+      frames += 1;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    window.__rafFrames = () => frames;
+  });
+  return {
+    resets: () => frame.locator("body").evaluate(() => window.__canvasResets()),
+    frames: () => frame.locator("body").evaluate(() => window.__rafFrames()),
+  };
+}
+
+test("render loops stay alive and on pace across peer snapshots", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+  await page.waitForTimeout(500);
+
+  const owner = ownerFrame(page);
+  const guest = guestFrame(page);
+  const ownerReads = await instrumentCanvasResets(owner);
+  const guestReads = await instrumentCanvasResets(guest);
+  const ownerBeforeResets = await ownerReads.resets();
+  const guestBeforeResets = await guestReads.resets();
+  const ownerBeforeFrames = await ownerReads.frames();
+  const guestBeforeFrames = await guestReads.frames();
+
+  const started = Date.now();
+  for (let index = 0; index < 8; index += 1) {
+    await owner.locator("body").press("Space");
+    await page.waitForTimeout(150);
+  }
+  for (let index = 0; index < 8; index += 1) {
+    await guest.locator("body").press("Space");
+    await page.waitForTimeout(150);
+  }
+  const elapsed = (Date.now() - started) / 1000;
+
+  expect((await ownerReads.resets()) - ownerBeforeResets).toBeLessThanOrEqual(1);
+  expect((await guestReads.resets()) - guestBeforeResets).toBeLessThanOrEqual(1);
+  expect((await ownerReads.frames() - ownerBeforeFrames) / elapsed).toBeGreaterThan(
+    50,
+  );
+  expect(
+    (await guestReads.frames() - guestBeforeFrames) / elapsed,
+  ).toBeGreaterThan(50);
+});
+
 test("host minimize pauses and restore resumes", async ({ page }) => {
   await openHarness(page);
   await startGame(page);

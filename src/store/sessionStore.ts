@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { mySeatFromState, type Seat, type SessionState } from "../utils/multiplayer";
+import {
+  mySeatFromState,
+  sessionUiSignature,
+  type Seat,
+  type SessionState,
+} from "../utils/multiplayer";
 
 export type Role = "OWNER" | "GUEST";
 
@@ -66,3 +71,6 @@ export const selectIsSpectator = (state: SessionStore): boolean =>
   state.me?.role === "GUEST" &&
   state.session !== null &&
   state.mySeat === null;
+
+export const selectSessionUiVersion = (state: SessionStore): string =>
+  sessionUiSignature(state.session);

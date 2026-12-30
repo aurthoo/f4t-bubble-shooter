@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   useSessionStore,
   type RosterEntry,
@@ -17,6 +17,7 @@ import {
   rematch as rematchSession,
   resume,
   serializeOwnerState,
+  sessionUiSignature,
   startRound,
   type ClientMessage,
   type ClientSession,
@@ -132,12 +133,17 @@ export function useMultiplayerSession(): MultiplayerSession {
     worldRef.current =
       next && next.kind === "STATE" ? deserializeWorld(next.world) : null;
 
-    useSessionStore.getState().setSession(next);
-    useSessionStore.getState().setMySeat(seat);
-    useSessionStore.getState().setIsOwner(false);
-    useSessionStore
-      .getState()
-      .setIsSpectator(me?.role === "GUEST" && seat === null && next !== null);
+    const store = useSessionStore.getState();
+    if (sessionUiSignature(next) !== sessionUiSignature(store.session)) {
+      useSessionStore.getState().setSession(next);
+    }
+    if (store.mySeat !== seat) store.setMySeat(seat);
+    if (store.isOwner !== false) store.setIsOwner(false);
+    const nextIsSpectator =
+      me?.role === "GUEST" && seat === null && next !== null;
+    if (store.isSpectator !== nextIsSpectator) {
+      store.setIsSpectator(nextIsSpectator);
+    }
     if (
       applied.changed &&
       useSessionStore.getState().handshake === "connecting"
@@ -523,13 +529,15 @@ export function useMultiplayerSession(): MultiplayerSession {
         world.shooters.some((shooter) => shooter.projectile !== null) ||
         world.effects.length > 0;
       if (!alive) return;
-      if (now - lastBroadcastRef.current < 50) return;
+      if (now - lastBroadcastRef.current < 16) return;
       lastBroadcastRef.current = now;
+      // Broadcast at ~60 Hz while a projectile/effect is alive so guests see
+      // smooth motion; the owner loop is already 60 Hz and the payload is small.
       // Every broadcast that carries a moving world needs a new revision,
       // otherwise clients would treat the newer snapshot as a duplicate and
       // keep rendering the first frame of that revision. Update the owner
       // session ref without touching the store: intermediate frames are not
-      // UI state and must not re-render the app at 20 Hz.
+      // UI state and must not re-render the app at 60 Hz.
       const current = ownerSessionRef.current;
       if (!current) return;
       const next = { ...current, revision: current.revision + 1 };
@@ -588,10 +596,10 @@ export function useMultiplayerSession(): MultiplayerSession {
     handleVisibility,
   ]);
 
-  return {
-    worldRef,
-    onFrame,
-    actions: {
+  // Keep this object stable: BubbleShooter's rAF loop depends on it, and a
+  // new identity on every render would restart the loop for every snapshot.
+  const actions = useMemo(
+    () => ({
       join,
       setReady,
       aim,
@@ -601,6 +609,23 @@ export function useMultiplayerSession(): MultiplayerSession {
       endRound,
       resetSeats,
       finishRound,
-    },
+    }),
+    [
+      join,
+      setReady,
+      aim,
+      fire,
+      start,
+      rematch,
+      endRound,
+      resetSeats,
+      finishRound,
+    ],
+  );
+
+  return {
+    worldRef,
+    onFrame,
+    actions,
   };
 }

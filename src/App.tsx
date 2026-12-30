@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import "./App.css";
 import BubbleShooter from "./components/BubbleShooter";
@@ -6,7 +6,11 @@ import { Lobby } from "./components/Lobby";
 import { useFree4TalkStore } from "./store/free4talkStore";
 import { useGameStore } from "./store/gameStore";
 import { useMultiplayerSession } from "./hooks/useMultiplayerSession";
-import { selectFullRoster, useSessionStore } from "./store/sessionStore";
+import {
+  selectFullRoster,
+  selectSessionUiVersion,
+  useSessionStore,
+} from "./store/sessionStore";
 
 function App() {
   const best = useGameStore((state) => state.best);
@@ -15,7 +19,14 @@ function App() {
   const error = useSessionStore((state) => state.error);
   const { worldRef, onFrame, actions } = useMultiplayerSession();
   const participants = useSessionStore(useShallow(selectFullRoster));
-  const session = useSessionStore((state) => state.session);
+  const sessionUiVersion = useSessionStore(selectSessionUiVersion);
+  const lobbySession = useMemo(
+    () =>
+      sessionUiVersion.startsWith("lobby|")
+        ? useSessionStore.getState().session
+        : null,
+    [sessionUiVersion],
+  );
   const mySeat = useSessionStore((state) => state.mySeat);
   const isOwner = useSessionStore((state) => state.isOwner);
   const isSpectator = useSessionStore((state) => state.isSpectator);
@@ -37,13 +48,13 @@ function App() {
     handshake === "connecting" ||
     handshake === "host-lost" ||
     handshake === "error" ||
-    session?.kind === "LOBBY";
+    sessionUiVersion.startsWith("lobby|");
 
   if (showLobby) {
     return (
       <Lobby
         participants={participants}
-        session={session?.kind === "LOBBY" ? session : null}
+        session={lobbySession?.kind === "LOBBY" ? lobbySession : null}
         mySeat={mySeat}
         isOwner={isOwner}
         isSpectator={isSpectator}
