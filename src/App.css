@@ -486,7 +486,7 @@ canvas {
 }
 
 .hud-player span {
-  font-size: 22px;
+  font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -511,7 +511,7 @@ canvas {
 
 .hud-round span,
 .hud-best span {
-  font-size: 18px;
+  font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }

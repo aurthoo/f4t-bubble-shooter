@@ -63,11 +63,21 @@ test("mobile touch fires and toggles mute at 390px", async ({ browser }) => {
   await mute.tap();
   await expect(mute).toHaveAttribute("aria-label", "Mute sound");
 
-  const overflow = await owner.locator("#wrap").evaluate((el) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
+  const overflow = await owner.locator("#wrap").evaluate((el) => {
+    const font = (selector) =>
+      parseFloat(getComputedStyle(el.querySelector(selector)).fontSize);
+    return {
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      playerFont: font(".hud-player span"),
+      roundFont: font(".hud-round span"),
+      bestFont: font(".hud-best span"),
+    };
+  });
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+  expect(overflow.playerFont).toBeLessThanOrEqual(16);
+  expect(overflow.roundFont).toBeLessThanOrEqual(14);
+  expect(overflow.bestFont).toBeLessThanOrEqual(14);
 
   await context.close();
 });

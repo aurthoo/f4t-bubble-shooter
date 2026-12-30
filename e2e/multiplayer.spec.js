@@ -93,16 +93,24 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
     const canvas = wrap.querySelector("canvas");
     const hudRect = hud.getBoundingClientRect();
     const canvasRect = canvas.getBoundingClientRect();
+    const font = (selector) =>
+      parseFloat(getComputedStyle(hud.querySelector(selector)).fontSize);
     return {
       hudBottom: hudRect.bottom,
       canvasTop: canvasRect.top,
       hudOverflow: hud.scrollWidth - hud.clientWidth,
+      playerFont: font(".hud-player span"),
+      roundFont: font(".hud-round span"),
+      bestFont: font(".hud-best span"),
       mute: wrap.querySelector("#mute-btn"),
     };
   });
 
   expect(layout.hudBottom).toBeLessThanOrEqual(layout.canvasTop + 0.5);
   expect(layout.hudOverflow).toBeLessThanOrEqual(1);
+  expect(layout.playerFont).toBeLessThanOrEqual(16);
+  expect(layout.roundFont).toBeLessThanOrEqual(14);
+  expect(layout.bestFont).toBeLessThanOrEqual(14);
   expect(layout.mute).not.toBeNull();
 
   await owner.locator("#mute-btn").click();

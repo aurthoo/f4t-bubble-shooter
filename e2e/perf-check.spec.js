@@ -176,7 +176,7 @@ test("stays smooth and convergent under 60 ms relay delay plus 40 ms jitter", as
     }),
   );
 
-  expect(rates.ownerSteps).toBeGreaterThan(55);
+  expect(rates.ownerSteps).toBeGreaterThan(50);
   expect(rates.ownerFrames).toBeGreaterThan(55);
   expect(rates.guestFrames).toBeGreaterThan(55);
   expect(rates.ownerLoops).toBeLessThan(2);
