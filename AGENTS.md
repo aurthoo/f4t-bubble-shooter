@@ -153,6 +153,7 @@ When display mode is `MINIMIZED`, the app must be silent. `App.tsx` stores the m
 - `pnpm test:e2e` runs Playwright (dev-only `@playwright/test`) against a production build served on `http://localhost:4173`; the webServer builds, copies `e2e/harness.html` and `e2e/mock-parent.html` into `dist/e2e`, and serves `dist/`
 - Two-client harness (`e2e/harness.html` + `multiplayer.spec.js`): real app iframes with a relay; covers lobby gating, join/ready/start, both-fire score convergence, host minimize/restore pause, guest leave → player-left pause → reset → new id joins, late join as a non-firing spectator, and a 390px phone viewport with no horizontal overflow
 - Mock-parent harness (`e2e/mock-parent.html` + `mock-parent.spec.js`): one real app guest scripted by a parent; covers lobby gating for a non-owner, spectator read-only, paused overlay, game-over with "waiting for host", stale/duplicate STATE resync (older and same-revision snapshots ignored), and the no-REMATCH-for-guests rule
+- Perf harness (`e2e/perf-check.spec.js` + `e2e/harness.html?perf=1`): the harness loads the app with `?perf=1`, and BubbleShooter exposes `window.__bubblePerf` (loops/steps/renders/frames) only in that mode. It asserts ~60 owner steps/frames, ~60 guest frames, no loop restarts, and <1 render/s, both normally and under 4x CPU throttling
 - Real Free4Talk dev-mode verification with two browser profiles is an owner-run checklist (no app credentials/room in this environment); the E2E harnesses use a mock parent that follows the same handshake and relay rules
 
 ### Local Testing

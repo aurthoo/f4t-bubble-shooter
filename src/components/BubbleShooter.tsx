@@ -208,6 +208,12 @@ function drawWorld(
   ctx.restore();
 }
 
+type BubblePerf = { loops: number; steps: number; renders: number; frames: number };
+
+const perfEnabled =
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("perf");
+
 export default function BubbleShooter({
   worldRef,
   onFrame,
@@ -240,10 +246,26 @@ export default function BubbleShooter({
   const audioRef = useRef<AudioContext | null>(null);
   const mutedRef = useRef(muted);
   const lastEpochRef = useRef(-1);
+  const perfRef = useRef<BubblePerf | null>(null);
+
+  useEffect(() => {
+    if (!perfEnabled) return;
+    const perfWindow = window as Window & { __bubblePerf?: BubblePerf };
+    perfRef.current = perfWindow.__bubblePerf ??= {
+      loops: 0,
+      steps: 0,
+      renders: 0,
+      frames: 0,
+    };
+  }, []);
 
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
+
+  useEffect(() => {
+    if (perfRef.current) perfRef.current.renders += 1;
+  });
 
   const beep = useCallback(
     (
@@ -316,6 +338,7 @@ export default function BubbleShooter({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    if (perfRef.current) perfRef.current.loops += 1;
 
     const fit = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -331,6 +354,7 @@ export default function BubbleShooter({
 
     const loop = (time: number) => {
       raf = requestAnimationFrame(loop);
+      if (perfRef.current) perfRef.current.frames += 1;
       const dt = Math.min((time - last) / 16.666, 2.5);
       last = time;
 
@@ -341,6 +365,7 @@ export default function BubbleShooter({
       }
 
       if (isOwner && liveSession?.phase === "playing") {
+        if (perfRef.current) perfRef.current.steps += 1;
         const { events, result } = step(world, dt);
         for (const event of events) playEvent(event);
         if (result) actions.finishRound(result);

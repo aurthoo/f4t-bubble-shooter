@@ -37,12 +37,20 @@
 
 <body>
   <div id="stage">
-    <iframe id="owner" src="/" title="owner"></iframe>
-    <iframe id="guest" src="/" title="guest"></iframe>
+    <iframe id="owner" title="owner"></iframe>
+    <iframe id="guest" title="guest"></iframe>
   </div>
   <pre id="log"></pre>
   <script>
     const ORIGIN = location.origin;
+    const PERF = new URLSearchParams(location.search).has("perf");
+    const APP_SRC = PERF ? "/?perf=1" : "/";
+    const NET_DELAY = PERF
+      ? Number(new URLSearchParams(location.search).get("delay") ?? 0)
+      : 0;
+    const stats = PERF
+      ? { stateMessages: 0, stateBytes: 0, maxStateBytes: 0 }
+      : null;
     const logEl = document.getElementById("log");
     const log = (...parts) => {
       logEl.textContent +=
@@ -63,6 +71,20 @@
 
     const post = (frame, message) =>
       frame.contentWindow.postMessage(message, ORIGIN);
+
+    const relayMessage = (target, outgoing) => {
+      if (stats && outgoing?.data?.kind === "STATE") {
+        const size = JSON.stringify(outgoing).length;
+        stats.stateMessages += 1;
+        stats.stateBytes += size;
+        stats.maxStateBytes = Math.max(stats.maxStateBytes, size);
+      }
+      if (NET_DELAY > 0) {
+        setTimeout(() => post(target, outgoing), NET_DELAY);
+      } else {
+        post(target, outgoing);
+      }
+    };
 
     const sendIdentity = (frame, key) => {
       const participant = identities[key];
@@ -109,7 +131,10 @@
           return;
         }
         const message = event.data;
-        log("APP", key, JSON.stringify(message));
+        const data = message?.data ?? {};
+        if (!(PERF && data.kind === "STATE")) {
+          log("APP", key, JSON.stringify(message));
+        }
 
         if (message?.cmd === "READY") {
           if (frame.dataset.wired !== "1") {
@@ -123,16 +148,17 @@
           if (other === key) continue;
           const target = document.getElementById(other);
           if (!target) continue;
-          post(target, { ...message, from: identities[key].id });
-          const data = message?.data ?? {};
-          log(
-            "RELAY→",
-            other,
-            message?.cmd,
-            data.kind ?? "",
-            `epoch:${data.epoch ?? "-"}`,
-            `rev:${data.revision ?? "-"}`,
-          );
+          relayMessage(target, { ...message, from: identities[key].id });
+          if (!(PERF && data.kind === "STATE")) {
+            log(
+              "RELAY→",
+              other,
+              message?.cmd,
+              data.kind ?? "",
+              `epoch:${data.epoch ?? "-"}`,
+              `rev:${data.revision ?? "-"}`,
+            );
+          }
         }
       });
     };
@@ -141,7 +167,7 @@
       identities[key] = { id, role };
       const frame = document.createElement("iframe");
       frame.id = key;
-      frame.src = "/";
+      frame.src = APP_SRC;
       frame.title = key;
       document.getElementById("stage").appendChild(frame);
       wire(frame, key);
@@ -150,9 +176,12 @@
 
     wire(document.getElementById("owner"), "owner");
     wire(document.getElementById("guest"), "guest");
+    document.getElementById("owner").src = APP_SRC;
+    document.getElementById("guest").src = APP_SRC;
 
     // Test-only controls: a late join with a fresh id, and a guest refresh
     // that keeps a fresh id so the host must treat it as a new player.
+    window.__harnessStats = stats;
     window.__harness = {
       lateJoin() {
         const key = `late-${++seq}`;
