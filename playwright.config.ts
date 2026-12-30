@@ -11,7 +11,14 @@ export default defineConfig({
     baseURL: "http://localhost:4173",
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    {
+      name: "webkit",
+      use: { browserName: "webkit" },
+      testMatch: /e2e\/(mobile-touch|multiplayer)\.spec\.js$/,
+    },
+  ],
   webServer: {
     command:
       "pnpm build && mkdir -p dist/e2e && cp e2e/harness.html e2e/mock-parent.html dist/e2e/ && npx http-server dist -p 4173 -c-1",

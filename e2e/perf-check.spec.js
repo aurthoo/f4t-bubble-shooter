@@ -1,13 +1,14 @@
 import { test, expect } from "@playwright/test";
 
-const HARNESS = "/e2e/harness.html?perf=1";
-
 const ownerFrame = (page) => page.frameLocator("#owner");
 const guestFrame = (page) => page.frameLocator("#guest");
 
-async function openHarness(page, { delay = 0 } = {}) {
-  const url = delay > 0 ? `${HARNESS}&delay=${delay}` : HARNESS;
-  await page.goto(url);
+async function openHarness(page, { delay = 0, jitter = 0, mobile = false } = {}) {
+  const params = new URLSearchParams({ perf: "1" });
+  if (delay > 0) params.set("delay", String(delay));
+  if (jitter > 0) params.set("jitter", String(jitter));
+  if (mobile) params.set("mobile", "1");
+  await page.goto(`/e2e/harness.html?${params.toString()}`);
   await expect(ownerFrame(page).locator(".lobby-title")).toHaveText(
     "Bubble Shooter",
   );
@@ -117,9 +118,9 @@ test("keeps playable pace under 4x CPU throttling", async ({ page }) => {
   expect(rates.ownerRenders).toBeLessThan(10);
 });
 
-test("stays smooth and convergent under 60 ms relay delay", async ({ page }) => {
+test("stays smooth and convergent under 60 ms relay delay plus 40 ms jitter", async ({ page }) => {
   await page.setDefaultTimeout(15000);
-  await openHarness(page, { delay: 60 });
+  await openHarness(page, { delay: 60, jitter: 40 });
   await startGame(page);
   await page.waitForTimeout(500);
 
@@ -185,4 +186,56 @@ test("stays smooth and convergent under 60 ms relay delay", async ({ page }) => 
   expect(finalOwner).toEqual(finalGuest);
   expect(stateHz).toBeGreaterThan(40);
   expect(stateKBps).toBeLessThan(1000);
+});
+
+test("holds pace at 390px width under 4x CPU throttling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 1600 });
+  await page.setDefaultTimeout(15000);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+
+  await openHarness(page, { mobile: true });
+  await startGame(page);
+  await page.waitForTimeout(500);
+
+  const owner = ownerFrame(page);
+  const guest = guestFrame(page);
+  const ownerBefore = await readPerf(owner);
+  const guestBefore = await readPerf(guest);
+  expect(ownerBefore).toBeTruthy();
+  expect(guestBefore).toBeTruthy();
+
+  const started = Date.now();
+  for (let index = 0; index < 12; index += 1) {
+    await owner.locator("body").press("Space");
+    await guest.locator("body").press("Space");
+    await page.waitForTimeout(300);
+  }
+  const elapsed = (Date.now() - started) / 1000;
+  const ownerAfter = await readPerf(owner);
+  const guestAfter = await readPerf(guest);
+  const rates = {
+    ownerSteps: rate(ownerBefore, ownerAfter, "steps", elapsed),
+    ownerFrames: rate(ownerBefore, ownerAfter, "frames", elapsed),
+    ownerLoops: rate(ownerBefore, ownerAfter, "loops", elapsed),
+    ownerRenders: rate(ownerBefore, ownerAfter, "renders", elapsed),
+    guestFrames: rate(guestBefore, guestAfter, "frames", elapsed),
+    guestLoops: rate(guestBefore, guestAfter, "loops", elapsed),
+    guestRenders: rate(guestBefore, guestAfter, "renders", elapsed),
+  };
+
+  await page.waitForTimeout(500);
+  const finalOwner = await scores(owner);
+  const finalGuest = await scores(guest);
+
+  console.log("PERF MOBILE", JSON.stringify({ elapsed, rates, finalOwner, finalGuest }));
+
+  expect(rates.ownerSteps).toBeGreaterThan(45);
+  expect(rates.ownerFrames).toBeGreaterThan(45);
+  expect(rates.guestFrames).toBeGreaterThan(45);
+  expect(rates.ownerLoops).toBeLessThan(2);
+  expect(rates.guestLoops).toBeLessThan(2);
+  expect(rates.guestRenders).toBeLessThan(5);
+  expect(rates.ownerRenders).toBeLessThan(5);
+  expect(finalOwner).toEqual(finalGuest);
 });

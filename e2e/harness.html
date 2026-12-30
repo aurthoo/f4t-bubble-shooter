@@ -32,6 +32,16 @@
       padding: 0 12px 12px;
       font: 12px/1.35 ui-monospace, monospace;
     }
+
+    .mobile #stage {
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .mobile iframe {
+      width: 390px;
+      height: 760px;
+    }
   </style>
 </head>
 
@@ -48,6 +58,11 @@
     const NET_DELAY = PERF
       ? Number(new URLSearchParams(location.search).get("delay") ?? 0)
       : 0;
+    const NET_JITTER = PERF
+      ? Number(new URLSearchParams(location.search).get("jitter") ?? 0)
+      : 0;
+    const MOBILE = new URLSearchParams(location.search).has("mobile");
+    if (MOBILE) document.body.classList.add("mobile");
     const stats = PERF
       ? { stateMessages: 0, stateBytes: 0, maxStateBytes: 0 }
       : null;
@@ -79,8 +94,9 @@
         stats.stateBytes += size;
         stats.maxStateBytes = Math.max(stats.maxStateBytes, size);
       }
-      if (NET_DELAY > 0) {
-        setTimeout(() => post(target, outgoing), NET_DELAY);
+      const delay = NET_DELAY + Math.random() * NET_JITTER;
+      if (delay > 0) {
+        setTimeout(() => post(target, outgoing), delay);
       } else {
         post(target, outgoing);
       }

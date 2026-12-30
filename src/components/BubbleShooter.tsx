@@ -208,7 +208,13 @@ function drawWorld(
   ctx.restore();
 }
 
-type BubblePerf = { loops: number; steps: number; renders: number; frames: number };
+type BubblePerf = {
+  loops: number;
+  steps: number;
+  renders: number;
+  frames: number;
+  shots: number;
+};
 
 const perfEnabled =
   typeof window !== "undefined" &&
@@ -256,6 +262,7 @@ export default function BubbleShooter({
       steps: 0,
       renders: 0,
       frames: 0,
+      shots: 0,
     };
   }, []);
 
@@ -470,7 +477,10 @@ export default function BubbleShooter({
     if (!canPlay) return;
     const point = pointerPosition(event);
     if (point) aimAtPoint(point.x, point.y);
-    if (event.pointerType !== "touch") actions.fire();
+    if (event.pointerType !== "touch") {
+      if (perfRef.current) perfRef.current.shots += 1;
+      actions.fire();
+    }
   };
 
   const handlePointerUp = (
@@ -479,6 +489,7 @@ export default function BubbleShooter({
     if (isOverHud(event.target)) return;
     if ((event.target as HTMLElement).closest("button")) return;
     if (!canPlay || event.pointerType !== "touch") return;
+    if (perfRef.current) perfRef.current.shots += 1;
     actions.fire();
   };
 
@@ -489,6 +500,7 @@ export default function BubbleShooter({
       if (key === " " || key === "enter") {
         if (!canPlay) return;
         event.preventDefault();
+        if (perfRef.current) perfRef.current.shots += 1;
         actions.fire();
         return;
       }
