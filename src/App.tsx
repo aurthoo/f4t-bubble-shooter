@@ -63,9 +63,13 @@ function App() {
   return (
     <>
       <main>
-        <BubbleShooter worldRef={worldRef} onFrame={onFrame} actions={actions} />
+        <BubbleShooter
+          worldRef={worldRef}
+          onFrame={onFrame}
+          actions={actions}
+        />
       </main>
-      <div className="footer">Made by Aurtho · v1.0.0</div>
+      <div className="footer">Made by Aurtho · v1.1.0</div>
     </>
   );
 }
