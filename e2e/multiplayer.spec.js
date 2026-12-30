@@ -81,6 +81,42 @@ test("guest joins, both ready, owner starts, both fire and converge", async ({
   expect(ownerRound).toBe(guestRound);
 });
 
+test("score HUD sits above the canvas and the mute control stays clickable", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+
+  const owner = ownerFrame(page);
+  const layout = await owner.locator("#wrap").evaluate((wrap) => {
+    const hud = wrap.querySelector(".hud");
+    const canvas = wrap.querySelector("canvas");
+    const hudRect = hud.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
+    return {
+      hudBottom: hudRect.bottom,
+      canvasTop: canvasRect.top,
+      hudOverflow: hud.scrollWidth - hud.clientWidth,
+      mute: wrap.querySelector("#mute-btn"),
+    };
+  });
+
+  expect(layout.hudBottom).toBeLessThanOrEqual(layout.canvasTop + 0.5);
+  expect(layout.hudOverflow).toBeLessThanOrEqual(1);
+  expect(layout.mute).not.toBeNull();
+
+  await owner.locator("#mute-btn").click();
+  await expect(owner.locator("#mute-btn")).toHaveAttribute(
+    "aria-label",
+    "Unmute sound",
+  );
+  await owner.locator("#mute-btn").click();
+  await expect(owner.locator("#mute-btn")).toHaveAttribute(
+    "aria-label",
+    "Mute sound",
+  );
+});
+
 test("host minimize pauses and restore resumes", async ({ page }) => {
   await openHarness(page);
   await startGame(page);

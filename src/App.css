@@ -36,10 +36,12 @@ body {
 
 .wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
   container-type: inline-size;
 
-  width: min(480px, 100%, max(240px, calc((100vh - 130px) * 0.75)));
-  width: min(480px, 100%, max(240px, calc((100svh - 130px) * 0.75)));
+  width: min(480px, 100%, max(240px, calc((100vh - 180px) * 0.75)));
+  width: min(480px, 100%, max(240px, calc((100svh - 180px) * 0.75)));
   border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
@@ -48,19 +50,19 @@ body {
 
 canvas {
   display: block;
+  flex: 0 0 auto;
   width: 100%;
   height: auto;
 }
 
 .hud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+  flex: 0 0 auto;
   display: flex;
-  justify-content: space-between;
-  padding: 12px 14px;
-  pointer-events: none;
+  gap: 8px;
+  align-items: stretch;
+  padding: 10px 12px;
+  background: rgba(8, 17, 28, 0.92);
+  border-bottom: 1px solid rgba(120, 190, 255, 0.18);
 }
 
 .hud-item {
@@ -82,19 +84,18 @@ canvas {
 }
 
 #mute-btn {
-  position: absolute;
-  top: 56px;
-  right: 12px;
+  flex: 0 0 36px;
+  align-self: center;
+  width: 36px;
+  height: 36px;
   background: rgba(255, 255, 255, 0.2);
   border-radius: 10px;
-  width: 40px;
-  height: 40px;
-  font-size: 18px;
+  font-size: 16px;
   padding: 0;
   cursor: pointer;
-  z-index: 5;
   box-shadow: none;
   border: none;
+  pointer-events: auto;
 }
 
 .overlay {
@@ -460,17 +461,6 @@ canvas {
 
 
 /* Two-player HUD and result/pause overlays */
-.hud-scores {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-  pointer-events: none;
-}
-
 .hud-player {
   flex: 1;
   min-width: 0;
@@ -479,9 +469,9 @@ canvas {
   border-radius: 12px;
   padding: 8px 12px;
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .hud-player.is-local {
@@ -572,8 +562,8 @@ canvas {
   color: #9fc4e0;
 }
 
-@media (max-width: 420px) {
-  .hud-scores {
+@media (max-width: 460px) {
+  .hud {
     flex-wrap: wrap;
   }
 

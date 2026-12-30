@@ -398,6 +398,9 @@ export default function BubbleShooter({
     playEvent,
   ]);
 
+  const isOverHud = (target: EventTarget | null): boolean =>
+    target instanceof HTMLElement && target.closest(".hud") !== null;
+
   const pointerPosition = (
     event: React.PointerEvent<HTMLDivElement>,
   ): { x: number; y: number } | null => {
@@ -424,6 +427,7 @@ export default function BubbleShooter({
   const handlePointerMove = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
+    if (isOverHud(event.target)) return;
     if (!canPlay) return;
     const point = pointerPosition(event);
     if (point) aimAtPoint(point.x, point.y);
@@ -432,6 +436,7 @@ export default function BubbleShooter({
   const handlePointerDown = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
+    if (isOverHud(event.target)) return;
     if ((event.target as HTMLElement).closest("button")) return;
     if (!canPlay) return;
     const point = pointerPosition(event);
@@ -442,6 +447,7 @@ export default function BubbleShooter({
   const handlePointerUp = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
+    if (isOverHud(event.target)) return;
     if ((event.target as HTMLElement).closest("button")) return;
     if (!canPlay || event.pointerType !== "touch") return;
     actions.fire();
@@ -493,8 +499,6 @@ export default function BubbleShooter({
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >
-      <canvas ref={canvasRef} width={W} height={H} />
-
       <div className="hud hud-scores">
         <div
           className={"hud-player" + (localSeat === 0 ? " is-local" : "")}
@@ -520,22 +524,23 @@ export default function BubbleShooter({
           <small>BEST</small>
           <span>{best}</span>
         </div>
+        {isOwner && (
+          <button
+            id="mute-btn"
+            type="button"
+            title="Toggle sound"
+            aria-label={muted ? "Unmute sound" : "Mute sound"}
+            onClick={(event) => {
+              event.currentTarget.blur();
+              toggleMuted();
+            }}
+          >
+            {muted ? "🔇" : "🔊"}
+          </button>
+        )}
       </div>
 
-      {isOwner && (
-        <button
-          id="mute-btn"
-          type="button"
-          title="Toggle sound"
-          aria-label={muted ? "Unmute sound" : "Mute sound"}
-          onClick={(event) => {
-            event.currentTarget.blur();
-            toggleMuted();
-          }}
-        >
-          {muted ? "🔇" : "🔊"}
-        </button>
-      )}
+      <canvas ref={canvasRef} width={W} height={H} />
 
       {showOverlays && (
         <Overlays
