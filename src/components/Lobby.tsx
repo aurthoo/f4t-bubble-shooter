@@ -33,12 +33,12 @@ export function Lobby({
 }: LobbyProps) {
   const p1 = session?.players[0] ?? null;
   const p2 = session?.players[1] ?? null;
-  const seatedIds = new Set(
-    [p1?.id, p2?.id].filter((id): id is string => id !== null),
-  );
-  const spectators = participants.filter(
-    (participant) => !seatedIds.has(participant.id),
-  );
+  // const seatedIds = new Set(
+  //   [p1?.id, p2?.id].filter((id): id is string => id !== null),
+  // );
+  // const spectators = participants.filter(
+  //   (participant) => !seatedIds.has(participant.id),
+  // );
   const reason = startReason(session, isOwner);
   const canStart = isOwner && reason === null;
   const canJoin = !isOwner && mySeat === null && session?.players[1] === null;
