@@ -83,6 +83,10 @@ canvas {
   display: block;
 }
 
+.hud-scores {
+  border-radius: 1rem;
+}
+
 #mute-btn {
   flex: 0 0 36px;
   align-self: center;
