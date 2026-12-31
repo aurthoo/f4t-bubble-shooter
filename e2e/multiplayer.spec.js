@@ -141,24 +141,39 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
   );
 });
 
-test("mobile game board uses available width without changing its aspect ratio", async ({
+test("mobile game board maximizes width without clipping on short screens", async ({
   page,
 }) => {
   await openHarness(page);
   await startGame(page);
-
-  const dimensions = await ownerFrame(page).locator("main").evaluate((main) => {
-    const board = main.querySelector("#wrap");
-    const canvas = main.querySelector("canvas");
-    const rect = canvas.getBoundingClientRect();
-    return {
-      boardWidth: board.getBoundingClientRect().width,
-      availableWidth: main.clientWidth,
-      canvasAspectRatio: rect.width / rect.height,
-    };
+  await page.locator("#owner").evaluate((frame) => {
+    frame.style.height = "600px";
   });
 
-  expect(dimensions.boardWidth).toBeCloseTo(Math.min(480, dimensions.availableWidth), 1);
+  const dimensions = await ownerFrame(page)
+    .locator("main")
+    .evaluate((main) => {
+      const board = main.querySelector("#wrap");
+      const canvas = main.querySelector("canvas");
+      const rect = canvas.getBoundingClientRect();
+      return {
+        boardWidth: board.getBoundingClientRect().width,
+        availableWidth: main.clientWidth,
+        canvasAspectRatio: rect.width / rect.height,
+        canvasBottom: rect.bottom,
+        viewportHeight: window.innerHeight,
+      };
+    });
+
+  const heightFitWidth = Math.max(
+    240,
+    (dimensions.viewportHeight - 96) * 0.75,
+  );
+  expect(dimensions.boardWidth).toBeCloseTo(
+    Math.min(480, dimensions.availableWidth, heightFitWidth),
+    1,
+  );
+  expect(dimensions.canvasBottom).toBeLessThanOrEqual(dimensions.viewportHeight);
   expect(dimensions.canvasAspectRatio).toBeCloseTo(0.75, 2);
 });
 

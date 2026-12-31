@@ -570,7 +570,7 @@ canvas {
 
 @media (max-width: 768px) {
   .wrap {
-    width: min(480px, 100%);
+    width: min(480px, 100%, max(240px, calc((100svh - 96px) * 0.75)));
   }
 }
 
