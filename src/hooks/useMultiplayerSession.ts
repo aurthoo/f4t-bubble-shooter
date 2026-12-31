@@ -293,11 +293,25 @@ export function useMultiplayerSession(): MultiplayerSession {
         const owner = ownerSessionRef.current;
         if (owner) {
           const present = new Set(remote.map((participant) => participant.id));
+          const localId = meRef.current?.id;
+          if (localId) present.add(localId);
           const departed = [owner.players[0], owner.players[1]].find(
             (player) => player !== null && !present.has(player.id),
           );
           if (departed) {
             const next = pause(owner, "player-left");
+            setOwnerSession(next);
+            broadcast(serializeOwnerState(next));
+            return;
+          }
+          const guest = owner.players[1];
+          if (
+            owner.phase === "paused" &&
+            owner.pausedReason === "player-left" &&
+            guest !== null &&
+            present.has(guest.id)
+          ) {
+            const next = resume(owner, true);
             setOwnerSession(next);
             broadcast(serializeOwnerState(next));
             return;

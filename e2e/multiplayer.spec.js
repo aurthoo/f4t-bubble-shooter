@@ -268,6 +268,20 @@ test("guest leave pauses the round and a new id must reset before joining", asyn
   await expect(ownerFrame(page).getByRole("button", { name: "START" })).toBeEnabled();
 });
 
+test("guest rejoining with the same id resumes the paused round", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+
+  await page.evaluate(() => window.__harness.leaveGuest());
+  await expect(ownerFrame(page).locator(".overlay-paused")).toBeVisible();
+
+  await page.evaluate(() => window.__harness.rejoinGuest("guest-1"));
+  await expect(ownerFrame(page).locator(".overlay-paused")).toBeHidden();
+  await expect(guestFrame(page).locator(".overlay-paused")).toBeHidden();
+});
+
 test("a late join during a game is a spectator and cannot fire", async ({
   page,
 }) => {

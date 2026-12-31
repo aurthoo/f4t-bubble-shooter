@@ -260,6 +260,14 @@
         broadcastRoster();
         document.getElementById("guest").contentWindow.location.reload();
       },
+      leaveGuest() {
+        delete identities.guest;
+        broadcastRoster();
+      },
+      rejoinGuest(id = "guest-1") {
+        identities.guest = { id, role: "GUEST" };
+        broadcastRoster();
+      },
       reloadOwner(id = `owner-${++seq}`) {
         identities.owner = { id, role: "OWNER" };
         broadcastRoster();
