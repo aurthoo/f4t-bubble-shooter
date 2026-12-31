@@ -156,14 +156,15 @@ export function Lobby({
         <div className="lobby-actions">
           {isOwner ? (
             <>
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={!canStart}
-                onClick={actions.start}
-              >
-                START
-              </button>
+              {canStart && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={actions.start}
+                >
+                  START
+                </button>
+              )}
 
               <button
                 type="button"

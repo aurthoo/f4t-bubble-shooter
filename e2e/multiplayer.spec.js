@@ -42,13 +42,13 @@ const fire = async (frame, x = 240, y = 320) => {
   await frame.locator("#wrap").click({ position: { x, y } });
 };
 
-test("lobby renders and start is gated until both players are ready", async ({
+test("lobby only renders START when both players are ready", async ({
   page,
 }) => {
   await openHarness(page);
 
   const owner = ownerFrame(page);
-  await expect(owner.getByRole("button", { name: "START" })).toBeDisabled();
+  await expect(owner.getByRole("button", { name: "START" })).toHaveCount(0);
   await expect(owner.getByText("Waiting for opponent")).toBeVisible();
 
   const guest = guestFrame(page);
