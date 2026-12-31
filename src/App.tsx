@@ -83,7 +83,7 @@ function App() {
           actions={actions}
         />
       </main>
-      <div className="footer">Made by Aurtho · v1.1.1</div>
+      <div className="footer">Made by Aurtho · v1.1.2</div>
     </>
   );
 }
