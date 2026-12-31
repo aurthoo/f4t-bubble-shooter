@@ -324,3 +324,75 @@ test("guest sees local shot feedback before the TCP round trip completes", async
     .poll(async () => (await readPerf(guest)).pendingShotActive)
     .toBe(false);
 });
+
+test("renderer timing diagnostics report rolling percentiles", async ({ page }) => {
+  await openHarness(page);
+  await startGame(page);
+  await expect.poll(async () => {
+    const perf = await readPerf(ownerFrame(page));
+    return [perf?.simulationP95Ms, perf?.drawP95Ms, perf?.frameP95Ms].every(
+      (value) => typeof value === "number" && Number.isFinite(value) && value >= 0,
+    );
+  }).toBe(true);
+});
+
+test("renderer caches bubble artwork without rebuilding each frame", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+  const owner = ownerFrame(page);
+  await expect.poll(async () => {
+    const perf = await readPerf(owner);
+    return (
+      perf?.spriteCacheSize === 18 &&
+      perf?.staticLayerBuilds === 1 &&
+      perf?.staticLayerWidth === 540 &&
+      perf?.staticLayerHeight === 700
+    );
+  }).toBe(true);
+
+  const before = await readPerf(owner);
+  await page.waitForTimeout(250);
+  const after = await readPerf(owner);
+  expect(after.spriteCacheBuilds).toBe(18);
+  expect(after.staticLayerBuilds).toBe(1);
+  expect(after.spriteCacheBuilds).toBe(before.spriteCacheBuilds);
+});
+
+test("canvas pixel ratio is capped and cache rebuilds only when it changes", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "devicePixelRatio", {
+      configurable: true,
+      value: 3,
+    });
+  });
+  await openHarness(page);
+  await startGame(page);
+  const owner = ownerFrame(page);
+  const canvas = owner.locator("canvas");
+
+  await expect.poll(async () => (await readPerf(owner))?.effectivePixelRatio).toBe(2);
+  await expect
+    .poll(async () => canvas.evaluate((node) => [node.width, node.height]))
+    .toEqual([960, 1280]);
+  const before = await readPerf(owner);
+
+  await owner.locator("body").evaluate(() => {
+    Object.defineProperty(window, "devicePixelRatio", {
+      configurable: true,
+      value: 1,
+    });
+    window.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(async () => (await readPerf(owner))?.effectivePixelRatio).toBe(1);
+  await expect.poll(async () => (await readPerf(owner))?.staticLayerBuilds).toBe(2);
+
+  await owner.locator("body").evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.waitForTimeout(100);
+  const afterSameRatio = await readPerf(owner);
+  expect(afterSameRatio.staticLayerBuilds).toBe(before.staticLayerBuilds + 1);
+  expect(afterSameRatio.spriteCachePixelRatio).toBe(1);
+});

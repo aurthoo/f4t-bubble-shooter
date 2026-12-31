@@ -89,9 +89,9 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
 
   const owner = ownerFrame(page);
   const guest = guestFrame(page);
-  const layout = await owner.locator("#wrap").evaluate((wrap) => {
-    const hud = wrap.querySelector(".hud");
-    const canvas = wrap.querySelector("canvas");
+  const layout = await owner.locator("main").evaluate((main) => {
+    const hud = main.querySelector(".hud");
+    const canvas = main.querySelector("canvas");
     const hudRect = hud.getBoundingClientRect();
     const canvasRect = canvas.getBoundingClientRect();
     const font = (selector) =>
@@ -103,7 +103,7 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
       playerFont: font(".hud-player span"),
       roundFont: font(".hud-round span"),
       bestFont: font(".hud-best span"),
-      mute: wrap.querySelector("#mute-btn"),
+      mute: main.querySelector("#mute-btn"),
     };
   });
   const valueColors = await Promise.all(

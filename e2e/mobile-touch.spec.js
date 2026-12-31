@@ -63,9 +63,10 @@ test("mobile touch fires and toggles mute at 390px", async ({ browser }) => {
   await mute.tap();
   await expect(mute).toHaveAttribute("aria-label", "Mute sound");
 
-  const overflow = await owner.locator("#wrap").evaluate((el) => {
+  const overflow = await owner.locator("main").evaluate((el) => {
+    const hud = el.querySelector(".hud");
     const font = (selector) =>
-      parseFloat(getComputedStyle(el.querySelector(selector)).fontSize);
+      parseFloat(getComputedStyle(hud.querySelector(selector)).fontSize);
     return {
       scrollWidth: el.scrollWidth,
       clientWidth: el.clientWidth,

@@ -2,13 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import {
   BUBBLE_R,
-  DEATH_Y,
   H,
   MAX_ANGLE,
   PROJECTILE_SPEED,
   SHOOTER_Y,
   W,
-  bubbleColor,
   cellX,
   cellY,
   rowLength,
@@ -18,6 +16,15 @@ import {
   type BubbleShooterWorld,
   type MultiplayerResult,
 } from "../utils/bubbleShooter";
+import {
+  createBubbleSpriteCache,
+  createStaticSceneLayer,
+  drawBubbleVector,
+  drawCachedBubble,
+  drawStaticScene,
+  drawStaticSceneLayer,
+  type BubbleSpriteCache,
+} from "../utils/canvasRenderer";
 import { aimAngleFromPoint } from "../utils/aim";
 import { useGameStore } from "../store/gameStore";
 import { selectSessionUiVersion, useSessionStore } from "../store/sessionStore";
@@ -65,27 +72,10 @@ function drawBubble(
   radius: number,
   color: BubbleColorId,
   alpha = 1,
+  cache: BubbleSpriteCache | null = null,
 ): void {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = bubbleColor(color);
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(x - radius * 0.3, y - radius * 0.34, radius * 0.3, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(255,255,255,.5)";
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(x, y, radius - 1.2, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(0,0,0,.18)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.restore();
+  if (cache && drawCachedBubble(ctx, cache, x, y, radius, color, alpha)) return;
+  drawBubbleVector(ctx, x, y, radius, color, alpha);
 }
 
 function drawWorld(
@@ -94,6 +84,8 @@ function drawWorld(
   localSeat: number,
   localAngle: number,
   isSpectator: boolean,
+  spriteCache: BubbleSpriteCache | null,
+  staticScene: HTMLCanvasElement | null,
   pendingShooter: number | null = null,
 ): void {
   ctx.save();
@@ -105,20 +97,8 @@ function drawWorld(
     );
   }
 
-  const background = ctx.createLinearGradient(0, 0, 0, H);
-  background.addColorStop(0, "#122a44");
-  background.addColorStop(1, "#08111c");
-  ctx.fillStyle = background;
-  ctx.fillRect(-30, -30, W + 60, H + 60);
-
-  ctx.strokeStyle = "rgba(255,90,110,.55)";
-  ctx.lineWidth = 2;
-  ctx.setLineDash([8, 8]);
-  ctx.beginPath();
-  ctx.moveTo(0, DEATH_Y);
-  ctx.lineTo(W, DEATH_Y);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  if (staticScene) drawStaticSceneLayer(ctx, staticScene);
+  else drawStaticScene(ctx);
 
   for (let row = 0; row < world.grid.length; row++) {
     for (let col = 0; col < rowLength(row, world.parity); col++) {
@@ -130,6 +110,8 @@ function drawWorld(
         cellY(row),
         BUBBLE_R - 1,
         color,
+        1,
+        spriteCache,
       );
     }
   }
@@ -142,6 +124,7 @@ function drawWorld(
       (BUBBLE_R - 1) * Math.max(0.15, effect.life),
       effect.color,
       effect.life,
+      spriteCache,
     );
   }
 
@@ -203,6 +186,7 @@ function drawWorld(
       BUBBLE_R - 3,
       state.current,
       state.projectile || isPending ? 0.35 : 1,
+      spriteCache,
     );
     drawBubble(
       ctx,
@@ -210,6 +194,8 @@ function drawWorld(
       SHOOTER_Y,
       15,
       state.next,
+      1,
+      spriteCache,
     );
 
     if (state.projectile) {
@@ -219,6 +205,8 @@ function drawWorld(
         state.projectile.y,
         BUBBLE_R - 1,
         state.projectile.color,
+        1,
+        spriteCache,
       );
     }
   }
@@ -236,7 +224,56 @@ type BubblePerf = {
   renderedGridHash: number;
   predictedShotRenderAt: number;
   pendingShotActive: boolean;
+  simulationP95Ms: number;
+  drawP95Ms: number;
+  frameP95Ms: number;
+  spriteCacheSize: number;
+  spriteCacheBuilds: number;
+  staticLayerBuilds: number;
+  effectivePixelRatio: number;
+  spriteCachePixelRatio: number;
+  staticLayerWidth: number;
+  staticLayerHeight: number;
 };
+
+type TimingWindow = {
+  samples: Float64Array;
+  sorted: Float64Array;
+  index: number;
+  count: number;
+};
+
+type RendererTiming = {
+  simulation: TimingWindow;
+  draw: TimingWindow;
+  frame: TimingWindow;
+  framesSincePercentile: number;
+};
+
+const TIMING_WINDOW_SIZE = 120;
+const PERCENTILE_UPDATE_INTERVAL = 30;
+
+function createTimingWindow(): TimingWindow {
+  return {
+    samples: new Float64Array(TIMING_WINDOW_SIZE),
+    sorted: new Float64Array(TIMING_WINDOW_SIZE),
+    index: 0,
+    count: 0,
+  };
+}
+
+function recordTimingSample(window: TimingWindow, value: number): void {
+  window.samples[window.index] = value;
+  window.index = (window.index + 1) % TIMING_WINDOW_SIZE;
+  window.count = Math.min(TIMING_WINDOW_SIZE, window.count + 1);
+}
+
+function percentile95(window: TimingWindow): number {
+  window.sorted.set(window.samples.subarray(0, window.count));
+  window.sorted.subarray(0, window.count).sort();
+  const index = Math.max(0, Math.ceil(window.count * 0.95) - 1);
+  return window.count > 0 ? window.sorted[index] : 0;
+}
 
 type PendingShotPreview = {
   shooter: 0 | 1;
@@ -289,6 +326,9 @@ export default function BubbleShooter({
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const bubbleSpriteCacheRef = useRef<BubbleSpriteCache | null>(null);
+  const staticSceneRef = useRef<HTMLCanvasElement | null>(null);
+  const effectivePixelRatioRef = useRef(0);
   const aimRef = useRef(0);
   const pendingShotRef = useRef<PendingShotPreview | null>(null);
   const [hud, setHud] = useState({ scores: [0, 0], epoch: 0 });
@@ -297,6 +337,7 @@ export default function BubbleShooter({
   const mutedRef = useRef(muted);
   const lastEpochRef = useRef(-1);
   const perfRef = useRef<BubblePerf | null>(null);
+  const rendererTimingRef = useRef<RendererTiming | null>(null);
 
   useEffect(() => {
     if (!perfEnabled) return;
@@ -311,6 +352,22 @@ export default function BubbleShooter({
       renderedGridHash: 0,
       predictedShotRenderAt: 0,
       pendingShotActive: false,
+      simulationP95Ms: 0,
+      drawP95Ms: 0,
+      frameP95Ms: 0,
+      spriteCacheSize: 0,
+      spriteCacheBuilds: 0,
+      staticLayerBuilds: 0,
+      effectivePixelRatio: 0,
+      spriteCachePixelRatio: 0,
+      staticLayerWidth: 0,
+      staticLayerHeight: 0,
+    };
+    rendererTimingRef.current ??= {
+      simulation: createTimingWindow(),
+      draw: createTimingWindow(),
+      frame: createTimingWindow(),
+      framesSincePercentile: 0,
     };
   }, []);
 
@@ -396,10 +453,17 @@ export default function BubbleShooter({
     if (perfRef.current) perfRef.current.loops += 1;
 
     const fit = () => {
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
+      const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
+      if (effectivePixelRatioRef.current === dpr) return;
+      effectivePixelRatioRef.current = dpr;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bubbleSpriteCacheRef.current = createBubbleSpriteCache(dpr);
+      staticSceneRef.current = createStaticSceneLayer(dpr);
+      if (perfRef.current && staticSceneRef.current) {
+        perfRef.current.staticLayerBuilds += 1;
+      }
     };
     fit();
     window.addEventListener("resize", fit);
@@ -409,6 +473,7 @@ export default function BubbleShooter({
 
     const loop = (time: number) => {
       raf = requestAnimationFrame(loop);
+      const frameStartedAt = perfRef.current ? performance.now() : 0;
       if (perfRef.current) perfRef.current.frames += 1;
       const dt = Math.min((time - last) / 16.666, 2.5);
       last = time;
@@ -421,7 +486,14 @@ export default function BubbleShooter({
 
       if (isOwner && liveSession?.phase === "playing") {
         if (perfRef.current) perfRef.current.steps += 1;
+        const simulationStartedAt = perfRef.current ? performance.now() : 0;
         const { events, result } = step(authoritativeWorld, dt);
+        if (rendererTimingRef.current) {
+          recordTimingSample(
+            rendererTimingRef.current.simulation,
+            performance.now() - simulationStartedAt,
+          );
+        }
         for (const event of events) playEvent(event);
         if (result) actions.finishRound(result);
         onFrame(authoritativeWorld, events);
@@ -445,16 +517,22 @@ export default function BubbleShooter({
         isOwner && localSeat >= 0
           ? authoritativeWorld.shooters[localSeat].angle
           : aimRef.current;
+      const drawStartedAt = perfRef.current ? performance.now() : 0;
       drawWorld(
         ctx,
         renderWorld,
         localSeat,
         localAngle,
         isSpectator,
+        bubbleSpriteCacheRef.current,
+        staticSceneRef.current,
         pendingShot?.shooter ?? null,
       );
       if (pendingShot) {
-        const elapsedFrames = Math.max(0, (time - pendingShot.startedAt) / 16.666);
+        const elapsedFrames = Math.max(
+          0,
+          (time - pendingShot.startedAt) / 16.666,
+        );
         const distance = PROJECTILE_SPEED * elapsedFrames;
         const shooterX = renderWorld.shooters[pendingShot.shooter].shooterX;
         drawBubble(
@@ -464,6 +542,13 @@ export default function BubbleShooter({
           BUBBLE_R - 1,
           pendingShot.color,
           0.9,
+          bubbleSpriteCacheRef.current,
+        );
+      }
+      if (rendererTimingRef.current) {
+        recordTimingSample(
+          rendererTimingRef.current.draw,
+          performance.now() - drawStartedAt,
         );
       }
 
@@ -475,8 +560,28 @@ export default function BubbleShooter({
         perfRef.current.snapshotBufferDepth = getRenderBufferDepth();
         perfRef.current.renderedGridHash = gridHash(renderWorld);
         perfRef.current.pendingShotActive = pendingShot !== null;
+        perfRef.current.spriteCacheSize =
+          bubbleSpriteCacheRef.current?.sprites.size ?? 0;
+        perfRef.current.spriteCacheBuilds =
+          bubbleSpriteCacheRef.current?.buildCount ?? 0;
+        perfRef.current.effectivePixelRatio = effectivePixelRatioRef.current;
+        perfRef.current.spriteCachePixelRatio =
+          bubbleSpriteCacheRef.current?.pixelRatio ?? 0;
+        perfRef.current.staticLayerWidth = staticSceneRef.current?.width ?? 0;
+        perfRef.current.staticLayerHeight = staticSceneRef.current?.height ?? 0;
         if (pendingShot && !perfRef.current.predictedShotRenderAt) {
           perfRef.current.predictedShotRenderAt = Date.now();
+        }
+        const timing = rendererTimingRef.current;
+        if (timing) {
+          recordTimingSample(timing.frame, performance.now() - frameStartedAt);
+          timing.framesSincePercentile += 1;
+          if (timing.framesSincePercentile >= PERCENTILE_UPDATE_INTERVAL) {
+            perfRef.current.simulationP95Ms = percentile95(timing.simulation);
+            perfRef.current.drawP95Ms = percentile95(timing.draw);
+            perfRef.current.frameP95Ms = percentile95(timing.frame);
+            timing.framesSincePercentile = 0;
+          }
         }
       }
       const epoch = liveSession?.epoch ?? 0;
@@ -647,14 +752,7 @@ export default function BubbleShooter({
     liveSession?.phase === "over";
 
   return (
-    <div
-      className="wrap"
-      id="wrap"
-      ref={wrapRef}
-      onPointerMove={handlePointerMove}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-    >
+    <>
       <div className="hud hud-scores">
         <div className={"hud-player" + (localSeat === 0 ? " is-local" : "")}>
           <small>{isSpectator ? "P1" : mySeat === 1 ? "YOU" : "P1"}</small>
@@ -685,22 +783,30 @@ export default function BubbleShooter({
           {muted ? "🔇" : "🔊"}
         </button>
       </div>
+      <div
+        className="wrap"
+        id="wrap"
+        ref={wrapRef}
+        onPointerMove={handlePointerMove}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+      >
+        <canvas ref={canvasRef} width={W} height={H} />
 
-      <canvas ref={canvasRef} width={W} height={H} />
-
-      {showOverlays && (
-        <Overlays
-          session={session}
-          mySeat={mySeat}
-          isOwner={isOwner}
-          isSpectator={isSpectator}
-          best={best}
-          newBest={newBest}
-          actions={actions}
-          handshake={handshake}
-          error={error}
-        />
-      )}
-    </div>
+        {showOverlays && (
+          <Overlays
+            session={session}
+            mySeat={mySeat}
+            isOwner={isOwner}
+            isSpectator={isSpectator}
+            best={best}
+            newBest={newBest}
+            actions={actions}
+            handshake={handshake}
+            error={error}
+          />
+        )}
+      </div>
+    </>
   );
 }
