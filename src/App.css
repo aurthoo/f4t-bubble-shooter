@@ -85,6 +85,9 @@ canvas {
 
 .hud-scores {
   border-radius: 1rem;
+  width: 100%;
+  max-width: 500px;
+  margin: 0 auto;
 }
 
 #mute-btn {
@@ -563,6 +566,12 @@ canvas {
 
 .host-actions {
   justify-content: center;
+}
+
+@media (max-width: 768px) {
+  .wrap {
+    width: min(480px, 100%);
+  }
 }
 
 .spectator-note {

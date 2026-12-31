@@ -141,6 +141,27 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
   );
 });
 
+test("mobile game board uses available width without changing its aspect ratio", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await startGame(page);
+
+  const dimensions = await ownerFrame(page).locator("main").evaluate((main) => {
+    const board = main.querySelector("#wrap");
+    const canvas = main.querySelector("canvas");
+    const rect = canvas.getBoundingClientRect();
+    return {
+      boardWidth: board.getBoundingClientRect().width,
+      availableWidth: main.clientWidth,
+      canvasAspectRatio: rect.width / rect.height,
+    };
+  });
+
+  expect(dimensions.boardWidth).toBeCloseTo(Math.min(480, dimensions.availableWidth), 1);
+  expect(dimensions.canvasAspectRatio).toBeCloseTo(0.75, 2);
+});
+
 // The rAF effect calls fit() on every run, and fit() resizes the canvas
 // (clearing it). Counting width/height writes therefore catches render-loop
 // restarts that a snapshot-driven re-render would otherwise hide.
