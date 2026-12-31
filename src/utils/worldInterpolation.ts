@@ -6,7 +6,7 @@ export interface WorldSnapshot {
 }
 
 const MAX_SNAPSHOTS = 12;
-const RENDER_DELAY_MS = 80;
+const RENDER_DELAY_MS = 32;
 
 export function pushWorldSnapshot(
   buffer: WorldSnapshot[],

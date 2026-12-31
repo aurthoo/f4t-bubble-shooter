@@ -73,8 +73,24 @@ describe("guest world interpolation", () => {
     pushWorldSnapshot(buffer, first, 0);
     pushWorldSnapshot(buffer, second, 100);
 
-    const sampled = sampleWorldSnapshots(buffer, 150);
+    const sampled = sampleWorldSnapshots(buffer, 102);
     expect(sampled?.shooters[0].projectile).toMatchObject({ x: 170, y: 270 });
+  });
+
+  test("keeps the rendered guest projectile within two frames of the latest snapshot", () => {
+    const buffer: WorldSnapshot[] = [];
+    const base = makeWorld();
+    for (let index = 0; index < 8; index += 1) {
+      const world = structuredClone(base);
+      world.shooters[0].projectile!.y = 300 - index * 16;
+      pushWorldSnapshot(buffer, world, 100 + index * 16);
+    }
+
+    const latestY = buffer.at(-1)!.world.shooters[0].projectile!.y;
+    const renderedY = sampleWorldSnapshots(buffer, 212)!.shooters[0]
+      .projectile!.y;
+
+    expect(Math.abs(latestY - renderedY)).toBeLessThanOrEqual(32);
   });
 
   test("uses the newest snapshot atomically when the grid changes", () => {

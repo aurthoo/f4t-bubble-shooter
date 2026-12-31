@@ -57,7 +57,7 @@ Alongside the high-rate UDP stream, the owner sends sparse TCP keyframes during 
 
 Keep a small bounded buffer of accepted snapshots with local receive timestamps. Render a short interval behind the newest received sample and interpolate only continuous display fields such as projectile/effect positions when the surrounding samples describe the same epoch and compatible discrete board state. Switch grid, score, phase, and other discrete values atomically from the newest accepted authoritative state. Do not interpolate across a shot landing, grid mutation, phase transition, or incompatible snapshot. If the buffer lacks a valid pair, render the latest authoritative world without extrapolating game rules.
 
-Clear the buffer on epoch changes and non-playing transitions. Use the newest accepted TCP snapshot as an immediate authoritative baseline; reject buffered states at or below its revision. Bound memory and render delay so a lost or slow packet cannot make the guest appear indefinitely behind. The implementation should choose and document a modest interpolation delay based on the delayed/jitter harness results.
+Clear the buffer on epoch changes and non-playing transitions. Use the newest accepted TCP snapshot as an immediate authoritative baseline; reject buffered states at or below its revision. Bound memory and render delay so a lost or slow packet cannot make the guest appear indefinitely behind. Use an initial 32 ms interpolation delay (about two 60 Hz frames) to keep the guest close to the owner while smoothing normal snapshot timing variance.
 
 ### Diagnostics and verification
 
@@ -68,6 +68,6 @@ Extend the two-client harness so it can model message loss as well as delay/jitt
 - Preserve the existing owner-authoritative model and protocol v1.
 - Use the existing client `sendUdpMessage` API only for transient live state snapshots.
 - Send low-rate TCP keyframes during active motion as fallback; choose the cadence using harness evidence.
-- Choose interpolation delay and exact compatible-snapshot rules from observed harness behavior, while preserving all invariants above.
+- Use a 32 ms interpolation delay and exact compatible-snapshot rules, while preserving all invariants above.
 - Update the project multiplayer guidance and protocol tests to describe mixed TCP/UDP delivery and cross-transport revision handling.
 

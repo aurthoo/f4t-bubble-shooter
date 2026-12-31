@@ -119,7 +119,7 @@ Expected: FAIL because the interpolation helper does not yet exist.
 
 - [x] **Step 3: Implement bounded pure snapshot helpers**
 
-Keep timestamps local to the receiving guest; do not compare clocks between participants. Choose the interpolation delay from the deterministic harness results, cap retained samples, and interpolate only projectile/effect positions when discrete board state is compatible. Never call `step` from the guest path.
+Keep timestamps local to the receiving guest; do not compare clocks between participants. Use a 32 ms interpolation delay (about two 60 Hz frames), cap retained samples, and interpolate only projectile/effect positions when discrete board state is compatible. Never call `step` from the guest path.
 
 - [x] **Step 4: Wire the render callback into the animation loop**
 
