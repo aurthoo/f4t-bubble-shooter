@@ -61,10 +61,29 @@
     const NET_JITTER = PERF
       ? Number(new URLSearchParams(location.search).get("jitter") ?? 0)
       : 0;
+    const UDP_DELAY = PERF
+      ? Number(new URLSearchParams(location.search).get("udpDelay") ?? 0)
+      : 0;
+    const UDP_JITTER = PERF
+      ? Number(new URLSearchParams(location.search).get("udpJitter") ?? 0)
+      : 0;
+    const UDP_DROP = PERF
+      ? Number(new URLSearchParams(location.search).get("udpDrop") ?? 0)
+      : 0;
     const MOBILE = new URLSearchParams(location.search).has("mobile");
     if (MOBILE) document.body.classList.add("mobile");
     const stats = PERF
-      ? { stateMessages: 0, stateBytes: 0, maxStateBytes: 0 }
+      ? {
+          stateMessages: 0,
+          stateBytes: 0,
+          maxStateBytes: 0,
+          stateTcpMessages: 0,
+          stateUdpMessages: 0,
+          ownerTcpMotionStates: 0,
+          udpScheduled: 0,
+          udpDelivered: 0,
+          udpDropped: 0,
+        }
       : null;
     const logEl = document.getElementById("log");
     const log = (...parts) => {
@@ -87,18 +106,45 @@
     const post = (frame, message) =>
       frame.contentWindow.postMessage(message, ORIGIN);
 
-    const relayMessage = (target, outgoing) => {
+    const relayMessage = (target, outgoing, senderKey) => {
       if (stats && outgoing?.data?.kind === "STATE") {
         const size = JSON.stringify(outgoing).length;
         stats.stateMessages += 1;
         stats.stateBytes += size;
         stats.maxStateBytes = Math.max(stats.maxStateBytes, size);
+        if (outgoing.protocol === "UDP") stats.stateUdpMessages += 1;
+        else stats.stateTcpMessages += 1;
+        const world = outgoing.data.world;
+        const moving =
+          outgoing.data.phase === "playing" &&
+          (world?.effects?.length > 0 ||
+            world?.shooters?.some((shooter) => shooter?.projectile));
+        if (
+          senderKey === "owner" &&
+          outgoing.protocol !== "UDP" &&
+          moving
+        ) {
+          stats.ownerTcpMotionStates += 1;
+        }
       }
-      const delay = NET_DELAY + Math.random() * NET_JITTER;
+      const isUdp = outgoing?.protocol === "UDP";
+      if (isUdp && Math.random() < UDP_DROP) {
+        if (stats) stats.udpDropped += 1;
+        return;
+      }
+      const delay =
+        NET_DELAY +
+        Math.random() * NET_JITTER +
+        (isUdp ? UDP_DELAY + Math.random() * UDP_JITTER : 0);
+      if (isUdp && stats) stats.udpScheduled += 1;
       if (delay > 0) {
-        setTimeout(() => post(target, outgoing), delay);
+        setTimeout(() => {
+          post(target, outgoing);
+          if (isUdp && stats) stats.udpDelivered += 1;
+        }, delay);
       } else {
         post(target, outgoing);
+        if (isUdp && stats) stats.udpDelivered += 1;
       }
     };
 
@@ -164,7 +210,7 @@
           if (other === key) continue;
           const target = document.getElementById(other);
           if (!target) continue;
-          relayMessage(target, { ...message, from: identities[key].id });
+          relayMessage(target, { ...message, from: identities[key].id }, key);
           if (!(PERF && data.kind === "STATE")) {
             log(
               "RELAY→",

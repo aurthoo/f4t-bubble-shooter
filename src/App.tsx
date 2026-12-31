@@ -17,7 +17,8 @@ function App() {
   const displayMode = useFree4TalkStore((state) => state.displayMode);
   const handshake = useSessionStore((state) => state.handshake);
   const error = useSessionStore((state) => state.error);
-  const { worldRef, onFrame, actions } = useMultiplayerSession();
+  const { worldRef, onFrame, getRenderWorld, getRenderBufferDepth, actions } =
+    useMultiplayerSession();
   const participants = useSessionStore(useShallow(selectFullRoster));
   const sessionUiVersion = useSessionStore(selectSessionUiVersion);
   const lobbySession = useMemo(
@@ -77,6 +78,8 @@ function App() {
         <BubbleShooter
           worldRef={worldRef}
           onFrame={onFrame}
+          getRenderWorld={getRenderWorld}
+          getRenderBufferDepth={getRenderBufferDepth}
           actions={actions}
         />
       </main>

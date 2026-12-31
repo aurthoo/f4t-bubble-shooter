@@ -27,12 +27,22 @@ import {
 } from "../utils/multiplayer";
 import {
   startWorld,
+  type BubbleShooterEvent,
   type BubbleShooterWorld,
   type MultiplayerResult,
 } from "../utils/bubbleShooter";
+import {
+  pushWorldSnapshot,
+  sampleWorldSnapshots,
+  type WorldSnapshot,
+} from "../utils/worldInterpolation";
 
 type Free4TalkClient = ReturnType<typeof window.Free4Talk>;
 type Me = { id: string; role: Role };
+type StateTransport = "TCP" | "UDP";
+
+const LIVE_SNAPSHOT_INTERVAL_MS = 16;
+const TCP_FALLBACK_INTERVAL_MS = 200;
 
 type Free4TalkEvent<T> = CustomEvent<{ from: string; data: T }>;
 
@@ -58,12 +68,15 @@ export interface MultiplayerActions {
 
 export interface MultiplayerSession {
   worldRef: React.MutableRefObject<BubbleShooterWorld | null>;
-  onFrame: (world: BubbleShooterWorld) => void;
+  onFrame: (world: BubbleShooterWorld, events: BubbleShooterEvent[]) => void;
+  getRenderWorld: (now: number) => BubbleShooterWorld | null;
+  getRenderBufferDepth: () => number;
   actions: MultiplayerActions;
 }
 
 export function useMultiplayerSession(): MultiplayerSession {
   const worldRef = useRef<BubbleShooterWorld | null>(null);
+  const worldSnapshotsRef = useRef<WorldSnapshot[]>([]);
   const ownerSessionRef = useRef<OwnerSession | null>(null);
   const clientSessionRef = useRef<ClientSession | null>(null);
   const meRef = useRef<Me | null>(null);
@@ -72,6 +85,7 @@ export function useMultiplayerSession(): MultiplayerSession {
   const initializedRef = useRef(false);
   const aimRef = useRef(0);
   const lastBroadcastRef = useRef(0);
+  const lastTcpFallbackRef = useRef(0);
 
   const isOwner = useCallback(() => meRef.current?.role === "OWNER", []);
 
@@ -106,12 +120,13 @@ export function useMultiplayerSession(): MultiplayerSession {
   }, []);
 
   const broadcast = useCallback(
-    (state: SessionState) => {
+    (state: SessionState, transport: StateTransport = "TCP") => {
       const ids = remoteIds();
       if (ids.length === 0) return;
       const client = sharedClient;
       if (!client) return;
-      client.sendTcpMessage(ids, state);
+      if (transport === "UDP") client.sendUdpMessage(ids, state);
+      else client.sendTcpMessage(ids, state);
     },
     [remoteIds],
   );
@@ -130,8 +145,23 @@ export function useMultiplayerSession(): MultiplayerSession {
     const me = meRef.current;
     const seat = me ? mySeatFromState(next, me.id) : null;
 
-    worldRef.current =
+    const world =
       next && next.kind === "STATE" ? deserializeWorld(next.world) : null;
+    worldRef.current = world;
+    if (applied.changed) {
+      const previousEpoch =
+        current.state?.kind === "STATE" ? current.state.epoch : null;
+      if (
+        next?.kind !== "STATE" ||
+        next.phase !== "playing" ||
+        previousEpoch !== next.epoch
+      ) {
+        worldSnapshotsRef.current = [];
+      }
+      if (next?.kind === "STATE" && next.phase === "playing" && world) {
+        pushWorldSnapshot(worldSnapshotsRef.current, world, performance.now());
+      }
+    }
 
     const store = useSessionStore.getState();
     if (sessionUiSignature(next) !== sessionUiSignature(store.session)) {
@@ -151,6 +181,19 @@ export function useMultiplayerSession(): MultiplayerSession {
       useSessionStore.getState().setHandshake("ready");
     }
   }, []);
+
+  const getRenderWorld = useCallback(
+    (now: number): BubbleShooterWorld | null => {
+      if (isOwner()) return worldRef.current;
+      return sampleWorldSnapshots(worldSnapshotsRef.current, now) ?? worldRef.current;
+    },
+    [isOwner],
+  );
+
+  const getRenderBufferDepth = useCallback(
+    () => worldSnapshotsRef.current.length,
+    [],
+  );
 
   const setOwnerSession = useCallback((next: OwnerSession) => {
     ownerSessionRef.current = next;
@@ -518,31 +561,40 @@ export function useMultiplayerSession(): MultiplayerSession {
   );
 
   const onFrame = useCallback(
-    (world: BubbleShooterWorld) => {
+    (world: BubbleShooterWorld, events: BubbleShooterEvent[]) => {
       if (!isOwner()) return;
       const owner = ownerSessionRef.current;
       if (!owner || owner.world !== world) return;
       worldRef.current = world;
 
       const now = performance.now();
+      if (events.length > 0 && owner.phase === "playing") {
+        const next = { ...owner, revision: owner.revision + 1 };
+        ownerSessionRef.current = next;
+        lastTcpFallbackRef.current = now;
+        broadcast(serializeOwnerState(next));
+      }
+
       const alive =
         world.shooters.some((shooter) => shooter.projectile !== null) ||
         world.effects.length > 0;
       if (!alive) return;
-      if (now - lastBroadcastRef.current < 16) return;
+      if (now - lastBroadcastRef.current < LIVE_SNAPSHOT_INTERVAL_MS) return;
       lastBroadcastRef.current = now;
-      // Broadcast at ~60 Hz while a projectile/effect is alive so guests see
-      // smooth motion; the owner loop is already 60 Hz and the payload is small.
-      // Every broadcast that carries a moving world needs a new revision,
-      // otherwise clients would treat the newer snapshot as a duplicate and
-      // keep rendering the first frame of that revision. Update the owner
-      // session ref without touching the store: intermediate frames are not
-      // UI state and must not re-render the app at 60 Hz.
-      const current = ownerSessionRef.current;
+      // UDP carries live motion without building a reliable ordered backlog.
+      // Sparse TCP keyframes keep guests moving if UDP is unavailable. Both
+      // transports share the revision sequence, so delayed frames are stale.
+      let current = ownerSessionRef.current;
       if (!current) return;
+      if (now - lastTcpFallbackRef.current >= TCP_FALLBACK_INTERVAL_MS) {
+        lastTcpFallbackRef.current = now;
+        current = { ...current, revision: current.revision + 1 };
+        ownerSessionRef.current = current;
+        broadcast(serializeOwnerState(current));
+      }
       const next = { ...current, revision: current.revision + 1 };
       ownerSessionRef.current = next;
-      broadcast(serializeOwnerState(next));
+      broadcast(serializeOwnerState(next), "UDP");
     },
     [broadcast, isOwner],
   );
@@ -626,6 +678,8 @@ export function useMultiplayerSession(): MultiplayerSession {
   return {
     worldRef,
     onFrame,
+    getRenderWorld,
+    getRenderBufferDepth,
     actions,
   };
 }

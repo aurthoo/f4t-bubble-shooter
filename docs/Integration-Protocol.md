@@ -218,4 +218,10 @@ free4Talk.sendMessage("participant-id", "Hello!", { protocol: "UDP" });
 - Mute audio when display mode is MINIMIZED
 - Use TCP for important data, UDP for real-time time-sensitive data
 - Participant IDs are temporary - subscribe to `free4talk:participant-list` for updates
+
+## 11. Bubble Shooter Multiplayer Transport
+
+Bubble Shooter keeps the owner authoritative. Client actions (`HELLO`, `JOIN`, `READY`, and `FIRE`), lobby states, and discrete round transitions use TCP. While a projectile or effect is moving, the owner sends full `STATE` snapshots over UDP at about 60 Hz and sparse TCP keyframes at 5 Hz so guests continue to receive updates if UDP is unavailable.
+
+The owner assigns monotonically increasing revisions per epoch across both transports. Guests apply only newer valid revisions, so a delayed UDP snapshot or queued TCP keyframe cannot replace a newer state. Guests render snapshots and may interpolate visual motion; they never simulate the board or update scores locally.
 - Keep UI responsive during message handling

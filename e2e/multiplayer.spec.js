@@ -88,6 +88,7 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
   await startGame(page);
 
   const owner = ownerFrame(page);
+  const guest = guestFrame(page);
   const layout = await owner.locator("#wrap").evaluate((wrap) => {
     const hud = wrap.querySelector(".hud");
     const canvas = wrap.querySelector("canvas");
@@ -105,6 +106,13 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
       mute: wrap.querySelector("#mute-btn"),
     };
   });
+  const valueColors = await Promise.all(
+    [owner, guest].map((frame) =>
+      frame.locator(".hud-player span, .hud-round span, .hud-best span").evaluateAll((values) =>
+        values.map((value) => getComputedStyle(value).color),
+      ),
+    ),
+  );
 
   expect(layout.hudBottom).toBeLessThanOrEqual(layout.canvasTop + 0.5);
   expect(layout.hudOverflow).toBeLessThanOrEqual(1);
@@ -112,6 +120,14 @@ test("score HUD sits above the canvas and the mute control stays clickable", asy
   expect(layout.roundFont).toBeLessThanOrEqual(14);
   expect(layout.bestFont).toBeLessThanOrEqual(14);
   expect(layout.mute).not.toBeNull();
+  for (const colors of valueColors) {
+    expect(colors).toHaveLength(4);
+    for (const color of colors) {
+      const channels = color.match(/\d+/g)?.slice(0, 3).map(Number) ?? [];
+      expect(channels).toHaveLength(3);
+      expect(channels.every((channel) => channel >= 220)).toBe(true);
+    }
+  }
 
   await owner.locator("#mute-btn").click();
   await expect(owner.locator("#mute-btn")).toHaveAttribute(

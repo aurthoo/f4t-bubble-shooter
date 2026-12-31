@@ -5,6 +5,11 @@ import {
   startWorld,
   type BubbleShooterWorld,
 } from "../src/utils/bubbleShooter";
+import {
+  pushWorldSnapshot,
+  sampleWorldSnapshots,
+  type WorldSnapshot,
+} from "../src/utils/worldInterpolation";
 import { shortId, startReason } from "../src/utils/lobby";
 import {
   MULTIPLAYER_PROTOCOL_VERSION,
@@ -54,6 +59,55 @@ function makeWorld(): BubbleShooterWorld {
   world.lastRowShot = 0;
   return world;
 }
+
+describe("guest world interpolation", () => {
+  test("interpolates projectile positions between compatible snapshots", () => {
+    const buffer: WorldSnapshot[] = [];
+    const first = makeWorld();
+    first.shooters[0].projectile!.x = 100;
+    first.shooters[0].projectile!.y = 200;
+    const second = structuredClone(first);
+    second.shooters[0].projectile!.x = 200;
+    second.shooters[0].projectile!.y = 300;
+
+    pushWorldSnapshot(buffer, first, 0);
+    pushWorldSnapshot(buffer, second, 100);
+
+    const sampled = sampleWorldSnapshots(buffer, 150);
+    expect(sampled?.shooters[0].projectile).toMatchObject({ x: 170, y: 270 });
+  });
+
+  test("uses the newest snapshot atomically when the grid changes", () => {
+    const buffer: WorldSnapshot[] = [];
+    const first = makeWorld();
+    first.shooters[0].projectile!.x = 100;
+    const second = structuredClone(first);
+    second.shooters[0].projectile!.x = 200;
+    second.grid[0][0] = second.grid[0][0] === 1 ? 2 : 1;
+
+    pushWorldSnapshot(buffer, first, 0);
+    pushWorldSnapshot(buffer, second, 100);
+
+    expect(sampleWorldSnapshots(buffer, 150)).toEqual(second);
+  });
+
+  test("returns the newest world when a pair is not available", () => {
+    const buffer: WorldSnapshot[] = [];
+    const newest = makeWorld();
+    pushWorldSnapshot(buffer, newest, 100);
+
+    expect(sampleWorldSnapshots(buffer, 300)).toEqual(newest);
+  });
+
+  test("bounds retained snapshots during prolonged packet bursts", () => {
+    const buffer: WorldSnapshot[] = [];
+    for (let receivedAt = 0; receivedAt < 30; receivedAt += 1) {
+      pushWorldSnapshot(buffer, makeWorld(), receivedAt);
+    }
+
+    expect(buffer.length).toBeLessThanOrEqual(12);
+  });
+});
 
 function lobbyState(
   revision: number,

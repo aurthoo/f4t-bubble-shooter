@@ -3,11 +3,17 @@ import { test, expect } from "@playwright/test";
 const ownerFrame = (page) => page.frameLocator("#owner");
 const guestFrame = (page) => page.frameLocator("#guest");
 
-async function openHarness(page, { delay = 0, jitter = 0, mobile = false } = {}) {
+async function openHarness(
+  page,
+  { delay = 0, jitter = 0, mobile = false, udpDelay = 0, udpJitter = 0, udpDrop = 0 } = {},
+) {
   const params = new URLSearchParams({ perf: "1" });
   if (delay > 0) params.set("delay", String(delay));
   if (jitter > 0) params.set("jitter", String(jitter));
   if (mobile) params.set("mobile", "1");
+  if (udpDelay > 0) params.set("udpDelay", String(udpDelay));
+  if (udpJitter > 0) params.set("udpJitter", String(udpJitter));
+  if (udpDrop > 0) params.set("udpDrop", String(udpDrop));
   await page.goto(`/e2e/harness.html?${params.toString()}`);
   await expect(ownerFrame(page).locator(".lobby-title")).toHaveText(
     "Bubble Shooter",
@@ -238,4 +244,61 @@ test("holds pace at 390px width under 4x CPU throttling", async ({ page }) => {
   expect(rates.guestRenders).toBeLessThan(5);
   expect(rates.ownerRenders).toBeLessThan(5);
   expect(finalOwner).toEqual(finalGuest);
+});
+
+test("UDP loss falls back to live TCP keyframes", async ({ page }) => {
+  await openHarness(page, { udpDrop: 1 });
+  await startGame(page);
+  const before = await page.evaluate(() => window.__harnessStats);
+
+  await fire(ownerFrame(page), 240, 260);
+  await page.waitForTimeout(800);
+
+  const after = await page.evaluate(() => window.__harnessStats);
+  expect(after.udpDropped - before.udpDropped).toBeGreaterThan(0);
+  expect(after.ownerTcpMotionStates - before.ownerTcpMotionStates).toBeGreaterThan(1);
+  expect(await scores(ownerFrame(page))).toEqual(await scores(guestFrame(page)));
+});
+
+test("delayed UDP snapshots cannot replace a newer paused TCP state", async ({ page }) => {
+  await openHarness(page, { udpDelay: 450 });
+  await startGame(page);
+  const before = await page.evaluate(() => window.__harnessStats);
+  await fire(ownerFrame(page), 240, 260);
+  await page.waitForTimeout(80);
+  const duringMotion = await page.evaluate(() => window.__harnessStats);
+  expect(duringMotion.udpScheduled - before.udpScheduled).toBeGreaterThan(0);
+
+  await page.evaluate(() => {
+    document.querySelector("#owner")?.contentWindow?.postMessage(
+      { cmd: "DISPLAY_MODE", from: "parent", data: "MINIMIZED" },
+      location.origin,
+    );
+  });
+  await expect(guestFrame(page).locator(".overlay-paused")).toBeVisible();
+  await page.waitForTimeout(600);
+  const afterDelivery = await page.evaluate(() => window.__harnessStats);
+  expect(afterDelivery.udpDelivered - before.udpDelivered).toBeGreaterThan(0);
+  await expect(guestFrame(page).locator(".overlay-paused")).toBeVisible();
+});
+
+test("interpolated guest state converges and keeps its snapshot buffer bounded", async ({
+  page,
+}) => {
+  await openHarness(page, { udpDelay: 35, udpJitter: 60, udpDrop: 0.15 });
+  await startGame(page);
+  for (let index = 0; index < 10; index += 1) {
+    const y = 250 + (index % 4) * 45;
+    await fire(ownerFrame(page), 240, y);
+    await fire(guestFrame(page), 240, y);
+    await page.waitForTimeout(200);
+  }
+  await page.waitForTimeout(800);
+
+  const ownerPerf = await readPerf(ownerFrame(page));
+  const guestPerf = await readPerf(guestFrame(page));
+  expect(guestPerf.frames).toBeGreaterThan(55);
+  expect(guestPerf.snapshotBufferDepth).toBeLessThanOrEqual(12);
+  expect(guestPerf.renderedGridHash).toBe(ownerPerf.renderedGridHash);
+  expect(await scores(ownerFrame(page))).toEqual(await scores(guestFrame(page)));
 });

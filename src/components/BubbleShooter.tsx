@@ -33,7 +33,9 @@ type GameActions = {
 
 interface BubbleShooterProps {
   worldRef: MutableRefObject<BubbleShooterWorld | null>;
-  onFrame: (world: BubbleShooterWorld) => void;
+  onFrame: (world: BubbleShooterWorld, events: BubbleShooterEvent[]) => void;
+  getRenderWorld: (now: number) => BubbleShooterWorld | null;
+  getRenderBufferDepth: () => number;
   actions: GameActions;
 }
 
@@ -120,7 +122,13 @@ function drawWorld(
     for (let col = 0; col < rowLength(row, world.parity); col++) {
       const color = world.grid[row][col];
       if (color === 0) continue;
-      drawBubble(ctx, cellX(row, col, world.parity), cellY(row), BUBBLE_R - 1, color);
+      drawBubble(
+        ctx,
+        cellX(row, col, world.parity),
+        cellY(row),
+        BUBBLE_R - 1,
+        color,
+      );
     }
   }
 
@@ -141,7 +149,9 @@ function drawWorld(
 
     if (world.phase === "playing" && isLocal && !state.projectile) {
       ctx.save();
-      ctx.strokeStyle = isLocal ? "rgba(140,255,190,.75)" : "rgba(255,255,255,.45)";
+      ctx.strokeStyle = isLocal
+        ? "rgba(140,255,190,.75)"
+        : "rgba(255,255,255,.45)";
       ctx.lineWidth = 3;
       ctx.setLineDash([6, 10]);
       ctx.beginPath();
@@ -214,7 +224,19 @@ type BubblePerf = {
   renders: number;
   frames: number;
   shots: number;
+  snapshotBufferDepth: number;
+  renderedGridHash: number;
 };
+
+function gridHash(world: BubbleShooterWorld): number {
+  let hash = 2166136261;
+  hash = Math.imul(hash ^ world.parity, 16777619);
+  for (const row of world.grid) {
+    hash = Math.imul(hash ^ row.length, 16777619);
+    for (const cell of row) hash = Math.imul(hash ^ cell, 16777619);
+  }
+  return hash >>> 0;
+}
 
 const perfEnabled =
   typeof window !== "undefined" &&
@@ -223,6 +245,8 @@ const perfEnabled =
 export default function BubbleShooter({
   worldRef,
   onFrame,
+  getRenderWorld,
+  getRenderBufferDepth,
   actions,
 }: BubbleShooterProps) {
   const best = useGameStore((state) => state.best);
@@ -263,6 +287,8 @@ export default function BubbleShooter({
       renders: 0,
       frames: 0,
       shots: 0,
+      snapshotBufferDepth: 0,
+      renderedGridHash: 0,
     };
   }, []);
 
@@ -365,28 +391,36 @@ export default function BubbleShooter({
       const dt = Math.min((time - last) / 16.666, 2.5);
       last = time;
 
-      const world = worldRef.current;
-      if (!world) {
+      const authoritativeWorld = worldRef.current;
+      if (!authoritativeWorld) {
         ctx.clearRect(0, 0, W, H);
         return;
       }
 
       if (isOwner && liveSession?.phase === "playing") {
         if (perfRef.current) perfRef.current.steps += 1;
-        const { events, result } = step(world, dt);
+        const { events, result } = step(authoritativeWorld, dt);
         for (const event of events) playEvent(event);
         if (result) actions.finishRound(result);
-        onFrame(world);
+        onFrame(authoritativeWorld, events);
       }
 
+      const renderWorld = getRenderWorld(time) ?? authoritativeWorld;
+
       const localAngle =
-        isOwner && localSeat >= 0 ? world.shooters[localSeat].angle : aimRef.current;
-      drawWorld(ctx, world, localSeat, localAngle, isSpectator);
+        isOwner && localSeat >= 0
+          ? authoritativeWorld.shooters[localSeat].angle
+          : aimRef.current;
+      drawWorld(ctx, renderWorld, localSeat, localAngle, isSpectator);
 
       const scores: [number, number] = [
-        world.shooters[0].score,
-        world.shooters[1].score,
+        authoritativeWorld.shooters[0].score,
+        authoritativeWorld.shooters[1].score,
       ];
+      if (perfRef.current) {
+        perfRef.current.snapshotBufferDepth = getRenderBufferDepth();
+        perfRef.current.renderedGridHash = gridHash(renderWorld);
+      }
       const epoch = liveSession?.epoch ?? 0;
       setHud((previous) =>
         previous.scores[0] === scores[0] &&
@@ -424,6 +458,8 @@ export default function BubbleShooter({
   }, [
     worldRef,
     onFrame,
+    getRenderWorld,
+    getRenderBufferDepth,
     actions,
     isOwner,
     liveSession?.phase,
@@ -483,9 +519,7 @@ export default function BubbleShooter({
     }
   };
 
-  const handlePointerUp = (
-    event: React.PointerEvent<HTMLDivElement>,
-  ): void => {
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (isOverHud(event.target)) return;
     if ((event.target as HTMLElement).closest("button")) return;
     if (!canPlay || event.pointerType !== "touch") return;
@@ -507,7 +541,10 @@ export default function BubbleShooter({
 
       if (key === "arrowleft" || key === "a") {
         event.preventDefault();
-        const next = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, aimRef.current - 0.045));
+        const next = Math.max(
+          -MAX_ANGLE,
+          Math.min(MAX_ANGLE, aimRef.current - 0.045),
+        );
         aimRef.current = next;
         actions.aim(next);
         return;
@@ -515,7 +552,10 @@ export default function BubbleShooter({
 
       if (key === "arrowright" || key === "d") {
         event.preventDefault();
-        const next = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, aimRef.current + 0.045));
+        const next = Math.max(
+          -MAX_ANGLE,
+          Math.min(MAX_ANGLE, aimRef.current + 0.045),
+        );
         aimRef.current = next;
         actions.aim(next);
       }
@@ -541,20 +581,12 @@ export default function BubbleShooter({
       onPointerUp={handlePointerUp}
     >
       <div className="hud hud-scores">
-        <div
-          className={"hud-player" + (localSeat === 0 ? " is-local" : "")}
-        >
-          <small>
-            {isSpectator ? "P1" : mySeat === 1 ? "YOU · P1" : "P1"}
-          </small>
+        <div className={"hud-player" + (localSeat === 0 ? " is-local" : "")}>
+          <small>{isSpectator ? "P1" : mySeat === 1 ? "YOU" : "P1"}</small>
           <span>{hud.scores[0]}</span>
         </div>
-        <div
-          className={"hud-player" + (localSeat === 1 ? " is-local" : "")}
-        >
-          <small>
-            {isSpectator ? "P2" : mySeat === 2 ? "YOU · P2" : "P2"}
-          </small>
+        <div className={"hud-player" + (localSeat === 1 ? " is-local" : "")}>
+          <small>{isSpectator ? "P2" : mySeat === 2 ? "YOU" : "P2"}</small>
           <span>{hud.scores[1]}</span>
         </div>
         <div className="hud-round">
