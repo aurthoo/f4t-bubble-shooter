@@ -672,20 +672,18 @@ export default function BubbleShooter({
           <small>BEST</small>
           <span>{best}</span>
         </div>
-        {isOwner && (
-          <button
-            id="mute-btn"
-            type="button"
-            title="Toggle sound"
-            aria-label={muted ? "Unmute sound" : "Mute sound"}
-            onClick={(event) => {
-              event.currentTarget.blur();
-              toggleMuted();
-            }}
-          >
-            {muted ? "🔇" : "🔊"}
-          </button>
-        )}
+        <button
+          id="mute-btn"
+          type="button"
+          title="Toggle sound"
+          aria-label={muted ? "Unmute sound" : "Mute sound"}
+          onClick={(event) => {
+            event.currentTarget.blur();
+            toggleMuted();
+          }}
+        >
+          {muted ? "🔇" : "🔊"}
+        </button>
       </div>
 
       <canvas ref={canvasRef} width={W} height={H} />
