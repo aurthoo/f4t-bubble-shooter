@@ -29,7 +29,7 @@ body {
   /* justify-content: safe center; */
   min-height: 100vh;
   min-height: 100svh;
-  padding: 12px;
+  padding: 0;
   user-select: none;
   touch-action: none;
 }
@@ -58,7 +58,7 @@ canvas {
 .hud {
   flex: 0 0 auto;
   display: flex;
-  gap: 8px;
+  gap: 3px;
   align-items: stretch;
   padding: 10px 12px;
   background: rgba(8, 17, 28, 0.92);
@@ -84,7 +84,7 @@ canvas {
 }
 
 .hud-scores {
-  border-radius: 1rem;
+  border-radius: 3rem;
   width: 100%;
   max-width: 500px;
   margin: 0 auto;
@@ -496,7 +496,7 @@ canvas {
 }
 
 .hud-player span {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
