@@ -83,6 +83,7 @@
           udpScheduled: 0,
           udpDelivered: 0,
           udpDropped: 0,
+          guestFireSentAt: 0,
         }
       : null;
     const logEl = document.getElementById("log");
@@ -194,6 +195,9 @@
         }
         const message = event.data;
         const data = message?.data ?? {};
+        if (stats && key === "guest" && data.kind === "FIRE") {
+          stats.guestFireSentAt = Date.now();
+        }
         if (!(PERF && data.kind === "STATE")) {
           log("APP", key, JSON.stringify(message));
         }

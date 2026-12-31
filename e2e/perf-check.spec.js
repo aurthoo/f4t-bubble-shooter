@@ -302,3 +302,25 @@ test("interpolated guest state converges and keeps its snapshot buffer bounded",
   expect(guestPerf.renderedGridHash).toBe(ownerPerf.renderedGridHash);
   expect(await scores(ownerFrame(page))).toEqual(await scores(guestFrame(page)));
 });
+
+test("guest sees local shot feedback before the TCP round trip completes", async ({
+  page,
+}) => {
+  await openHarness(page, { delay: 60 });
+  await startGame(page);
+  const guest = guestFrame(page);
+
+  await fire(guest, 240, 260);
+  await expect.poll(async () => {
+    const stats = await page.evaluate(() => window.__harnessStats);
+    const perf = await readPerf(guest);
+    if (!stats.guestFireSentAt || !perf?.predictedShotRenderAt) return null;
+    return perf.predictedShotRenderAt - stats.guestFireSentAt;
+  }).not.toBeNull();
+  const stats = await page.evaluate(() => window.__harnessStats);
+  const perf = await readPerf(guest);
+  expect(perf.predictedShotRenderAt - stats.guestFireSentAt).toBeLessThan(70);
+  await expect
+    .poll(async () => (await readPerf(guest)).pendingShotActive)
+    .toBe(false);
+});

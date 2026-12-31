@@ -5,6 +5,7 @@ import {
   DEATH_Y,
   H,
   MAX_ANGLE,
+  PROJECTILE_SPEED,
   SHOOTER_Y,
   W,
   bubbleColor,
@@ -93,6 +94,7 @@ function drawWorld(
   localSeat: number,
   localAngle: number,
   isSpectator: boolean,
+  pendingShooter: number | null = null,
 ): void {
   ctx.save();
 
@@ -146,8 +148,14 @@ function drawWorld(
   for (const shooter of [0, 1] as const) {
     const state = world.shooters[shooter];
     const isLocal = !isSpectator && shooter === localSeat;
+    const isPending = shooter === pendingShooter;
 
-    if (world.phase === "playing" && isLocal && !state.projectile) {
+    if (
+      world.phase === "playing" &&
+      isLocal &&
+      !state.projectile &&
+      !isPending
+    ) {
       ctx.save();
       ctx.strokeStyle = isLocal
         ? "rgba(140,255,190,.75)"
@@ -194,7 +202,7 @@ function drawWorld(
       SHOOTER_Y,
       BUBBLE_R - 3,
       state.current,
-      state.projectile ? 0.35 : 1,
+      state.projectile || isPending ? 0.35 : 1,
     );
     drawBubble(
       ctx,
@@ -226,7 +234,18 @@ type BubblePerf = {
   shots: number;
   snapshotBufferDepth: number;
   renderedGridHash: number;
+  predictedShotRenderAt: number;
+  pendingShotActive: boolean;
 };
+
+type PendingShotPreview = {
+  shooter: 0 | 1;
+  angle: number;
+  color: BubbleColorId;
+  startedAt: number;
+};
+
+const PENDING_SHOT_TIMEOUT_MS = 500;
 
 function gridHash(world: BubbleShooterWorld): number {
   let hash = 2166136261;
@@ -271,6 +290,7 @@ export default function BubbleShooter({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const aimRef = useRef(0);
+  const pendingShotRef = useRef<PendingShotPreview | null>(null);
   const [hud, setHud] = useState({ scores: [0, 0], epoch: 0 });
   const [newBest, setNewBest] = useState(false);
   const audioRef = useRef<AudioContext | null>(null);
@@ -289,6 +309,8 @@ export default function BubbleShooter({
       shots: 0,
       snapshotBufferDepth: 0,
       renderedGridHash: 0,
+      predictedShotRenderAt: 0,
+      pendingShotActive: false,
     };
   }, []);
 
@@ -407,11 +429,43 @@ export default function BubbleShooter({
 
       const renderWorld = getRenderWorld(time) ?? authoritativeWorld;
 
+      let pendingShot = pendingShotRef.current;
+      if (pendingShot) {
+        if (
+          !canPlay ||
+          time - pendingShot.startedAt > PENDING_SHOT_TIMEOUT_MS ||
+          renderWorld.shooters[pendingShot.shooter].projectile
+        ) {
+          pendingShotRef.current = null;
+          pendingShot = null;
+        }
+      }
+
       const localAngle =
         isOwner && localSeat >= 0
           ? authoritativeWorld.shooters[localSeat].angle
           : aimRef.current;
-      drawWorld(ctx, renderWorld, localSeat, localAngle, isSpectator);
+      drawWorld(
+        ctx,
+        renderWorld,
+        localSeat,
+        localAngle,
+        isSpectator,
+        pendingShot?.shooter ?? null,
+      );
+      if (pendingShot) {
+        const elapsedFrames = Math.max(0, (time - pendingShot.startedAt) / 16.666);
+        const distance = PROJECTILE_SPEED * elapsedFrames;
+        const shooterX = renderWorld.shooters[pendingShot.shooter].shooterX;
+        drawBubble(
+          ctx,
+          shooterX + Math.sin(pendingShot.angle) * distance,
+          SHOOTER_Y - Math.cos(pendingShot.angle) * distance,
+          BUBBLE_R - 1,
+          pendingShot.color,
+          0.9,
+        );
+      }
 
       const scores: [number, number] = [
         authoritativeWorld.shooters[0].score,
@@ -420,6 +474,10 @@ export default function BubbleShooter({
       if (perfRef.current) {
         perfRef.current.snapshotBufferDepth = getRenderBufferDepth();
         perfRef.current.renderedGridHash = gridHash(renderWorld);
+        perfRef.current.pendingShotActive = pendingShot !== null;
+        if (pendingShot && !perfRef.current.predictedShotRenderAt) {
+          perfRef.current.predictedShotRenderAt = Date.now();
+        }
       }
       const epoch = liveSession?.epoch ?? 0;
       setHud((previous) =>
@@ -496,6 +554,23 @@ export default function BubbleShooter({
     actions.aim(angle);
   };
 
+  const fireLocal = useCallback((): void => {
+    if (!canPlay) return;
+    if (!isOwner) {
+      const world = worldRef.current;
+      if (!world || localSeat < 0 || localSeat > 1) return;
+      const shooter = localSeat as 0 | 1;
+      if (world.shooters[shooter].projectile || pendingShotRef.current) return;
+      pendingShotRef.current = {
+        shooter,
+        angle: aimRef.current,
+        color: world.shooters[shooter].current,
+        startedAt: performance.now(),
+      };
+    }
+    actions.fire();
+  }, [actions, canPlay, isOwner, localSeat, worldRef]);
+
   const handlePointerMove = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
@@ -515,7 +590,7 @@ export default function BubbleShooter({
     if (point) aimAtPoint(point.x, point.y);
     if (event.pointerType !== "touch") {
       if (perfRef.current) perfRef.current.shots += 1;
-      actions.fire();
+      fireLocal();
     }
   };
 
@@ -524,7 +599,7 @@ export default function BubbleShooter({
     if ((event.target as HTMLElement).closest("button")) return;
     if (!canPlay || event.pointerType !== "touch") return;
     if (perfRef.current) perfRef.current.shots += 1;
-    actions.fire();
+    fireLocal();
   };
 
   useEffect(() => {
@@ -535,7 +610,7 @@ export default function BubbleShooter({
         if (!canPlay) return;
         event.preventDefault();
         if (perfRef.current) perfRef.current.shots += 1;
-        actions.fire();
+        fireLocal();
         return;
       }
 
@@ -563,7 +638,7 @@ export default function BubbleShooter({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canPlay, actions]);
+  }, [canPlay, fireLocal, actions]);
 
   const showOverlays =
     handshake === "host-lost" ||
