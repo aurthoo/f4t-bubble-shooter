@@ -292,7 +292,7 @@ canvas {
 }
 
 .lobby-title {
-  font-size: clamp(22px, 6cqi, 28px);
+  font-size: clamp(18px, 6cqi, 20px);
   font-weight: 800;
   line-height: 1.15;
 }
@@ -331,6 +331,7 @@ canvas {
 .seat .profile-name {
   flex: 1 1 120px;
   min-width: 0;
+  color: white;
 }
 
 .state {
@@ -389,6 +390,7 @@ canvas {
 .roster-row .profile-name {
   flex: 1 1 120px;
   min-width: 0;
+  color: white;
 }
 
 .role {
@@ -410,7 +412,7 @@ canvas {
 .reason {
   color: #f0b36b;
   font-size: 13px;
-  text-align: center;
+  /* text-align: center; */
 }
 
 .spectator-note {
@@ -434,6 +436,7 @@ canvas {
   height: 22px;
   border: 0;
   background: transparent;
+  filter: invert(1);
 }
 
 .profile-fallback {
@@ -459,13 +462,12 @@ canvas {
   }
 }
 
-
 /* Two-player HUD and result/pause overlays */
 .hud-player {
   flex: 1;
   min-width: 0;
-  background: rgba(8, 17, 28, .72);
-  border: 1px solid rgba(120, 190, 255, .25);
+  background: rgba(8, 17, 28, 0.72);
+  border: 1px solid rgba(120, 190, 255, 0.25);
   border-radius: 12px;
   padding: 8px 12px;
   display: flex;
@@ -475,13 +477,13 @@ canvas {
 }
 
 .hud-player.is-local {
-  border-color: rgba(125, 255, 176, .55);
+  border-color: rgba(125, 255, 176, 0.55);
 }
 
 .hud-player small {
   display: block;
   font-size: 11px;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
   color: #9fc4e0;
 }
 
@@ -494,8 +496,8 @@ canvas {
 .hud-round,
 .hud-best {
   min-width: 74px;
-  background: rgba(8, 17, 28, .72);
-  border: 1px solid rgba(120, 190, 255, .25);
+  background: rgba(8, 17, 28, 0.72);
+  border: 1px solid rgba(120, 190, 255, 0.25);
   border-radius: 12px;
   padding: 8px 12px;
   text-align: center;
@@ -505,7 +507,7 @@ canvas {
 .hud-best small {
   display: block;
   font-size: 11px;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
   color: #9fc4e0;
 }
 
@@ -544,13 +546,13 @@ canvas {
 .winner {
   color: #7dffb0;
   font-weight: 700;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
 }
 
 .draw {
   color: #ffd479;
   font-weight: 700;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
 }
 
 .host-actions {

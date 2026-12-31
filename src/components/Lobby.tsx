@@ -36,7 +36,9 @@ export function Lobby({
   const seatedIds = new Set(
     [p1?.id, p2?.id].filter((id): id is string => id !== null),
   );
-  const spectators = participants.filter((participant) => !seatedIds.has(participant.id));
+  const spectators = participants.filter(
+    (participant) => !seatedIds.has(participant.id),
+  );
   const reason = startReason(session, isOwner);
   const canStart = isOwner && reason === null;
   const canJoin = !isOwner && mySeat === null && session?.players[1] === null;
@@ -83,7 +85,7 @@ export function Lobby({
     <div className="lobby">
       <div className="lobby-card">
         <div className="lobby-title">Bubble Shooter</div>
-        <div className="lobby-subtitle">Play with the room</div>
+        <div className="lobby-subtitle reason">{reason}</div>
 
         <div className="seat-strip">
           <div className="seat">
@@ -120,7 +122,11 @@ export function Lobby({
           <div className="roster-title">Participants</div>
           {participants.map((participant) => {
             const seat =
-              p1?.id === participant.id ? 1 : p2?.id === participant.id ? 2 : null;
+              p1?.id === participant.id
+                ? 1
+                : p2?.id === participant.id
+                  ? 2
+                  : null;
             const ready =
               seat === 1 ? p1?.ready : seat === 2 ? p2?.ready : null;
             return (
@@ -130,7 +136,11 @@ export function Lobby({
               >
                 <ProfileName id={participant.id} />
                 <span className="role">
-                  {seat === 1 ? "Host · P1" : seat === 2 ? "Player 2" : "Spectator"}
+                  {seat === 1
+                    ? "Host · P1"
+                    : seat === 2
+                      ? "Player 2"
+                      : "Spectator"}
                 </span>
                 {participant.id === meId && <span className="badge">You</span>}
                 {ready !== null && (
@@ -141,22 +151,21 @@ export function Lobby({
               </div>
             );
           })}
-          {spectators.length === 0 && (
-            <div className="roster-empty">No spectators yet</div>
-          )}
         </div>
 
         <div className="lobby-actions">
           {isOwner ? (
             <>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={actions.start}
-                disabled={!canStart}
-              >
-                START
-              </button>
+              {canStart && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={actions.start}
+                >
+                  START
+                </button>
+              )}
+
               <button
                 type="button"
                 className="btn-ghost"
@@ -171,10 +180,13 @@ export function Lobby({
               >
                 Reset seats
               </button>
-              {reason && <div className="reason">{reason}</div>}
             </>
           ) : canJoin ? (
-            <button type="button" className="btn-primary" onClick={actions.join}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={actions.join}
+            >
               JOIN AS P2
             </button>
           ) : canReady ? (
