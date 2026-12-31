@@ -198,7 +198,7 @@ function drawWorld(
       spriteCache,
     );
 
-    if (state.projectile) {
+    if (state.projectile && !isPending) {
       drawBubble(
         ctx,
         state.projectile.x,
@@ -280,9 +280,10 @@ type PendingShotPreview = {
   angle: number;
   color: BubbleColorId;
   startedAt: number;
+  acknowledged: boolean;
 };
 
-const PENDING_SHOT_TIMEOUT_MS = 500;
+const PENDING_SHOT_TIMEOUT_MS = 1500;
 
 function gridHash(world: BubbleShooterWorld): number {
   let hash = 2166136261;
@@ -499,15 +500,21 @@ export default function BubbleShooter({
         onFrame(authoritativeWorld, events);
       }
 
-      const renderWorld = getRenderWorld(time) ?? authoritativeWorld;
+      let renderWorld = getRenderWorld(time) ?? authoritativeWorld;
 
       let pendingShot = pendingShotRef.current;
       if (pendingShot) {
+        const authoritativeProjectile =
+          authoritativeWorld.shooters[pendingShot.shooter].projectile;
+        if (authoritativeProjectile) pendingShot.acknowledged = true;
         if (
           !canPlay ||
           time - pendingShot.startedAt > PENDING_SHOT_TIMEOUT_MS ||
-          renderWorld.shooters[pendingShot.shooter].projectile
+          (pendingShot.acknowledged && !authoritativeProjectile)
         ) {
+          if (pendingShot.acknowledged && !authoritativeProjectile) {
+            renderWorld = authoritativeWorld;
+          }
           pendingShotRef.current = null;
           pendingShot = null;
         }
@@ -671,6 +678,7 @@ export default function BubbleShooter({
         angle: aimRef.current,
         color: world.shooters[shooter].current,
         startedAt: performance.now(),
+        acknowledged: false,
       };
     }
     actions.fire();

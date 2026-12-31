@@ -320,6 +320,8 @@ test("guest sees local shot feedback before the TCP round trip completes", async
   const stats = await page.evaluate(() => window.__harnessStats);
   const perf = await readPerf(guest);
   expect(perf.predictedShotRenderAt - stats.guestFireSentAt).toBeLessThan(70);
+  await page.waitForTimeout(180);
+  expect((await readPerf(guest)).pendingShotActive).toBe(true);
   await expect
     .poll(async () => (await readPerf(guest)).pendingShotActive)
     .toBe(false);
