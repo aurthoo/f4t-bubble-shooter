@@ -84,7 +84,7 @@ canvas {
 }
 
 .hud-scores {
-  border-radius: 3rem;
+  border-radius: 3px;
   width: 100%;
   max-width: 500px;
   margin: 0 auto;

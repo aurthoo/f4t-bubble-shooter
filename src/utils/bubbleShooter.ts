@@ -264,6 +264,16 @@ export function fire(
   return [{ type: "shoot", shooter }];
 }
 
+export function swapBubbles(
+  world: BubbleShooterWorld,
+  shooter: ShooterIndex,
+): boolean {
+  const state = world.shooters[shooter];
+  if (world.phase !== "playing" || state.projectile) return false;
+  [state.current, state.next] = [state.next, state.current];
+  return true;
+}
+
 export function snapTo(
   world: BubbleShooterWorld,
   shooter: ShooterIndex,

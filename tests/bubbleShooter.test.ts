@@ -13,6 +13,7 @@ import {
   resolveMatch,
   rowLength,
   snapTo,
+  swapBubbles,
   startWorld,
   step,
   type BubbleCell,
@@ -76,6 +77,28 @@ function makeWorld(rows: BubbleCell[][]): BubbleShooterWorld {
 }
 
 describe("bubble shooter setup", () => {
+  test("swaps only the selected player's colors when that player can act", () => {
+    const world = startWorld();
+    world.shooters[0].current = 1;
+    world.shooters[0].next = 2;
+    world.shooters[1].current = 3;
+    world.shooters[1].next = 4;
+
+    expect(swapBubbles(world, 1)).toBe(true);
+    expect(world.shooters[0]).toMatchObject({ current: 1, next: 2 });
+    expect(world.shooters[1]).toMatchObject({ current: 4, next: 3 });
+
+    world.shooters[1].projectile = {
+      x: world.shooters[1].shooterX,
+      y: SHOOTER_Y,
+      color: world.shooters[1].current,
+      vx: 0,
+      vy: -1,
+    };
+    expect(swapBubbles(world, 1)).toBe(false);
+    expect(world.shooters[1]).toMatchObject({ current: 4, next: 3 });
+  });
+
   test("creates a five-row staggered board and two shooters with colors present on it", () => {
     useRandom(11);
 

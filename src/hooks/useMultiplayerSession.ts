@@ -59,6 +59,7 @@ export interface MultiplayerActions {
   setReady: (ready: boolean) => void;
   aim: (angle: number) => void;
   fire: () => void;
+  swap: () => void;
   start: () => void;
   rematch: () => void;
   endRound: () => void;
@@ -389,7 +390,8 @@ export function useMultiplayerSession(): MultiplayerSession {
         incoming.kind === "HELLO" ||
         incoming.kind === "JOIN" ||
         incoming.kind === "READY" ||
-        incoming.kind === "FIRE"
+        incoming.kind === "FIRE" ||
+        incoming.kind === "SWAP"
       ) {
         if (isOwner()) handleOwnerMessage(from, incoming);
         return;
@@ -523,6 +525,35 @@ export function useMultiplayerSession(): MultiplayerSession {
     };
     sharedClient?.sendTcpMessage(owner, message);
   }, [broadcast, isOwner, ownerId, setOwnerSession]);
+
+  const swap = useCallback(() => {
+    const me = meRef.current;
+    if (!me) return;
+
+    if (isOwner()) {
+      const owner = ownerSessionRef.current;
+      if (!owner || owner.phase !== "playing") return;
+      handleOwnerMessage(me.id, {
+        v: 1,
+        kind: "SWAP",
+        epoch: owner.epoch,
+        shooter: 0,
+      });
+      return;
+    }
+
+    const session = useSessionStore.getState().session;
+    if (me.role !== "GUEST" || !session || session.kind !== "STATE") return;
+    const seat = mySeatFromState(session, me.id);
+    const owner = ownerId();
+    if (seat === null || !owner) return;
+    sharedClient?.sendTcpMessage(owner, {
+      v: 1,
+      kind: "SWAP",
+      epoch: session.epoch,
+      shooter: seat === 1 ? 0 : 1,
+    });
+  }, [handleOwnerMessage, isOwner, ownerId]);
 
   const start = useCallback(() => {
     if (!isOwner()) return;
@@ -670,6 +701,7 @@ export function useMultiplayerSession(): MultiplayerSession {
       setReady,
       aim,
       fire,
+      swap,
       start,
       rematch,
       endRound,
@@ -681,6 +713,7 @@ export function useMultiplayerSession(): MultiplayerSession {
       setReady,
       aim,
       fire,
+      swap,
       start,
       rematch,
       endRound,

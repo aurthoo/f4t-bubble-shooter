@@ -3,6 +3,7 @@ import {
   MAX_GRID_ROWS,
   fire,
   rowLength,
+  swapBubbles,
   type BubbleCell,
   type BubbleColorId,
   type BubbleShooterWorld,
@@ -121,6 +122,13 @@ export interface FireMessage {
   angle: number;
 }
 
+export interface SwapMessage {
+  v: number;
+  kind: "SWAP";
+  epoch: number;
+  shooter: ShooterIndex;
+}
+
 export interface ReadyMessage {
   v: number;
   kind: "READY";
@@ -132,6 +140,7 @@ export type ClientMessage =
   | HelloMessage
   | JoinMessage
   | FireMessage
+  | SwapMessage
   | ReadyMessage;
 
 export interface ClientSession {
@@ -686,6 +695,28 @@ export function reduceOwnerMessage(
       world.shooters[message.shooter].angle = message.angle;
       const events = fire(world, message.shooter);
       if (events.length === 0) return { session, reply: undefined };
+
+      const next: OwnerSession = {
+        ...session,
+        revision: session.revision + 1,
+      };
+      return { session: next, reply: serializeOwnerState(next) };
+    }
+
+    case "SWAP": {
+      if (
+        session.phase !== "playing" ||
+        session.epoch !== message.epoch ||
+        !session.world
+      ) {
+        return { session, reply: undefined };
+      }
+
+      const player = session.players[message.shooter];
+      if (!player || player.id !== from) return { session, reply: undefined };
+      if (!swapBubbles(session.world, message.shooter)) {
+        return { session, reply: undefined };
+      }
 
       const next: OwnerSession = {
         ...session,

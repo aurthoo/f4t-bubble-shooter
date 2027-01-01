@@ -33,6 +33,7 @@ import Overlays from "./Overlays";
 type GameActions = {
   aim: (angle: number) => void;
   fire: () => void;
+  swap: () => void;
   rematch: () => void;
   endRound: () => void;
   resetSeats: () => void;
@@ -220,6 +221,8 @@ type BubblePerf = {
   renders: number;
   frames: number;
   shots: number;
+  swaps: number;
+  shooterColors: [BubbleColorId, BubbleColorId, BubbleColorId, BubbleColorId];
   snapshotBufferDepth: number;
   renderedGridHash: number;
   predictedShotRenderAt: number;
@@ -349,6 +352,8 @@ export default function BubbleShooter({
       renders: 0,
       frames: 0,
       shots: 0,
+      swaps: 0,
+      shooterColors: [1, 1, 1, 1],
       snapshotBufferDepth: 0,
       renderedGridHash: 0,
       predictedShotRenderAt: 0,
@@ -567,6 +572,12 @@ export default function BubbleShooter({
         perfRef.current.snapshotBufferDepth = getRenderBufferDepth();
         perfRef.current.renderedGridHash = gridHash(renderWorld);
         perfRef.current.pendingShotActive = pendingShot !== null;
+        perfRef.current.shooterColors = [
+          renderWorld.shooters[0].current,
+          renderWorld.shooters[0].next,
+          renderWorld.shooters[1].current,
+          renderWorld.shooters[1].next,
+        ];
         perfRef.current.spriteCacheSize =
           bubbleSpriteCacheRef.current?.sprites.size ?? 0;
         perfRef.current.spriteCacheBuilds =
@@ -684,6 +695,17 @@ export default function BubbleShooter({
     actions.fire();
   }, [actions, canPlay, isOwner, localSeat, worldRef]);
 
+  const swapAtPoint = (x: number, y: number): boolean => {
+    const world = worldRef.current;
+    if (!world || !canPlay || localSeat < 0 || localSeat > 1) return false;
+    const nextX = world.shooters[localSeat].shooterX +
+      (localSeat === 0 ? -52 : 52);
+    if (Math.hypot(x - nextX, y - SHOOTER_Y) > BUBBLE_R) return false;
+    if (perfRef.current) perfRef.current.swaps += 1;
+    actions.swap();
+    return true;
+  };
+
   const handlePointerMove = (
     event: React.PointerEvent<HTMLDivElement>,
   ): void => {
@@ -700,6 +722,13 @@ export default function BubbleShooter({
     if ((event.target as HTMLElement).closest("button")) return;
     if (!canPlay) return;
     const point = pointerPosition(event);
+    if (
+      event.pointerType !== "touch" &&
+      point &&
+      swapAtPoint(point.x, point.y)
+    ) {
+      return;
+    }
     if (point) aimAtPoint(point.x, point.y);
     if (event.pointerType !== "touch") {
       if (perfRef.current) perfRef.current.shots += 1;
@@ -711,6 +740,8 @@ export default function BubbleShooter({
     if (isOverHud(event.target)) return;
     if ((event.target as HTMLElement).closest("button")) return;
     if (!canPlay || event.pointerType !== "touch") return;
+    const point = pointerPosition(event);
+    if (point && swapAtPoint(point.x, point.y)) return;
     if (perfRef.current) perfRef.current.shots += 1;
     fireLocal();
   };

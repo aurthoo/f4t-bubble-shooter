@@ -547,6 +547,63 @@ describe("owner session", () => {
     expect(spectator.reply).toBeUndefined();
   });
 
+  test("SWAP is authorized per seat and rejected while a projectile is active", () => {
+    const session = startedSession();
+    session.world!.shooters[0].current = 1;
+    session.world!.shooters[0].next = 2;
+    session.world!.shooters[1].current = 3;
+    session.world!.shooters[1].next = 4;
+    const valid = reduceOwnerMessage(
+      session,
+      "guest",
+      { v: 1, kind: "SWAP", epoch: 1, shooter: 1 },
+      guestRoster,
+    );
+    expect(valid.reply?.kind).toBe("STATE");
+    expect(valid.session.world?.shooters[1]).toMatchObject({ current: 4, next: 3 });
+    expect(valid.session.world?.shooters[0]).toMatchObject({ current: 1, next: 2 });
+
+    const blocked = startedSession();
+    blocked.world!.shooters[1].projectile = {
+      x: 1,
+      y: 1,
+      color: blocked.world!.shooters[1].current,
+      vx: 0,
+      vy: -1,
+    };
+    const inFlight = reduceOwnerMessage(
+      blocked,
+      "guest",
+      { v: 1, kind: "SWAP", epoch: 1, shooter: 1 },
+      guestRoster,
+    );
+    expect(inFlight.reply).toBeUndefined();
+    expect(
+      reduceOwnerMessage(
+        session,
+        "guest",
+        { v: 1, kind: "SWAP", epoch: 2, shooter: 1 },
+        guestRoster,
+      ).reply,
+    ).toBeUndefined();
+    expect(
+      reduceOwnerMessage(
+        session,
+        "guest",
+        { v: 1, kind: "SWAP", epoch: 1, shooter: 0 },
+        guestRoster,
+      ).reply,
+    ).toBeUndefined();
+    expect(
+      reduceOwnerMessage(
+        session,
+        "spectator",
+        { v: 1, kind: "SWAP", epoch: 1, shooter: 1 },
+        guestRoster,
+      ).reply,
+    ).toBeUndefined();
+  });
+
   test("canStart, startRound, pause/resume, and endRound follow the seat/ready rules", () => {
     let current = createOwnerSession("host");
     expect(current.phase).toBe("lobby");

@@ -56,6 +56,82 @@ test("lobby only renders START when both players are ready", async ({
   await expect(guest.getByText("Host · P1").first()).toBeVisible();
 });
 
+test("guest swaps its next bubble without firing and both screens update", async ({
+  page,
+}) => {
+  await page.goto(`${HARNESS}?perf=1`);
+  await expect(ownerFrame(page).locator(".lobby-title")).toHaveText(
+    "Bubble Shooter",
+  );
+  await expect(guestFrame(page).locator(".lobby-title")).toHaveText(
+    "Bubble Shooter",
+  );
+  await startGame(page);
+
+  const owner = ownerFrame(page);
+  const guest = guestFrame(page);
+  const readColors = (frame) =>
+    frame.locator("body").evaluate(() => window.__bubblePerf.shooterColors);
+  await expect
+    .poll(() =>
+      guest.locator("body").evaluate(() => window.__bubblePerf.frames),
+    )
+    .toBeGreaterThan(1);
+  const ownerBefore = await readColors(owner);
+  const guestBefore = await readColors(guest);
+  const shotsBefore = await guest
+    .locator("body")
+    .evaluate(() => window.__bubblePerf.shots);
+
+  const canvasSize = await guest.locator("canvas").evaluate((canvas) => ({
+    width: canvas.getBoundingClientRect().width,
+    height: canvas.getBoundingClientRect().height,
+  }));
+  await guest.locator("canvas").click({
+    position: { x: (412 / 480) * canvasSize.width, y: (584 / 640) * canvasSize.height },
+  });
+
+  await expect.poll(() => readColors(guest)).toEqual([
+    guestBefore[0],
+    guestBefore[1],
+    guestBefore[3],
+    guestBefore[2],
+  ]);
+  await expect.poll(() => readColors(owner)).toEqual([
+    ownerBefore[0],
+    ownerBefore[1],
+    ownerBefore[3],
+    ownerBefore[2],
+  ]);
+  expect(
+    await guest.locator("body").evaluate(() => window.__bubblePerf.shots),
+  ).toBe(shotsBefore);
+
+  const ownerColorsBefore = await readColors(owner);
+  const ownerShotsBefore = await owner
+    .locator("body")
+    .evaluate(() => window.__bubblePerf.shots);
+  const ownerCanvasSize = await owner.locator("canvas").evaluate((canvas) => ({
+    width: canvas.getBoundingClientRect().width,
+    height: canvas.getBoundingClientRect().height,
+  }));
+  await owner.locator("canvas").click({
+    position: {
+      x: (68 / 480) * ownerCanvasSize.width,
+      y: (584 / 640) * ownerCanvasSize.height,
+    },
+  });
+  await expect.poll(() => readColors(owner)).toEqual([
+    ownerColorsBefore[1],
+    ownerColorsBefore[0],
+    ownerColorsBefore[2],
+    ownerColorsBefore[3],
+  ]);
+  expect(
+    await owner.locator("body").evaluate(() => window.__bubblePerf.shots),
+  ).toBe(ownerShotsBefore);
+});
+
 test("guest joins, both ready, owner starts, both fire and converge", async ({
   page,
 }) => {

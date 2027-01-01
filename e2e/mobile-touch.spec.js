@@ -43,6 +43,29 @@ test("mobile touch fires and toggles mute at 390px", async ({ browser }) => {
   expect(ownerBefore).toBeTruthy();
   expect(guestBefore).toBeTruthy();
 
+  const canvasSize = await guest.locator("canvas").evaluate((canvas) => ({
+    width: canvas.getBoundingClientRect().width,
+    height: canvas.getBoundingClientRect().height,
+  }));
+  await guest.locator("#wrap").tap({
+    position: {
+      x: (412 / 480) * canvasSize.width,
+      y: (584 / 640) * canvasSize.height,
+    },
+  });
+  await expect
+    .poll(() => readPerf(guest).then((perf) => perf.swaps))
+    .toBe(1);
+  await expect
+    .poll(() => readPerf(guest).then((perf) => perf.shooterColors))
+    .toEqual([
+      guestBefore.shooterColors[0],
+      guestBefore.shooterColors[1],
+      guestBefore.shooterColors[3],
+      guestBefore.shooterColors[2],
+    ]);
+  expect((await readPerf(guest)).shots).toBe(guestBefore.shots);
+
   await owner.locator("#wrap").tap({ position: { x: 200, y: 220 } });
   await guest.locator("#wrap").tap({ position: { x: 200, y: 220 } });
   await page.waitForTimeout(500);
